@@ -409,7 +409,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
     }
 
     Void test_learned_clause_pruning_policy() {
-        ARIADNE_TESTING_NOTE("[smt-dpll] deterministic learned clause pruning policy");
+        ARIADNE_TESTING_NOTE("[smt-cdcl] deterministic learned clause pruning policy");
         using Entry = SmtSolverTestSupport::LearnedClausePruningEntry;
         std::vector<Entry> entries({
             {false, false, false, false, false, false, false, 1u, 5u},
@@ -875,7 +875,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
     }
 
     Void test_search_outcome() {
-        ARIADNE_TESTING_NOTE("[smt-dpll] deterministic search outcome classification");
+        ARIADNE_TESTING_NOTE("[smt-cdcl] deterministic search outcome classification");
         using Outcome = SmtSolverTestSupport::SearchOutcome;
 
         Outcome exhausted = Outcome::exhausted();
@@ -3085,7 +3085,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         SmtSolver solver(SmtSolverConfiguration(0.125_x));
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] symbolic simplification removes dependency before theory solving");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] symbolic simplification removes dependency before theory solving");
             RealExpression residual = sin(ex) - sin(ex);
             SmtResult solve_result = solver.solve(
                 space,
@@ -3096,7 +3096,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] simplified zero theory atom ignores zero box budget");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] simplified zero theory atom ignores zero box budget");
             SmtSolver zero_budget_solver(SmtSolverConfiguration(
                 0.125_x,
                 std::numeric_limits<SizeType>::max(),
@@ -3116,7 +3116,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] Boolean theory solve preserves disabled candidate search");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] Boolean theory solve preserves disabled candidate search");
             SmtSolver no_candidate_solver(SmtSolverConfiguration(
                 0.125_x,
                 std::numeric_limits<SizeType>::max(),
@@ -3132,7 +3132,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] Boolean theory solve preserves interval Newton");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] Boolean theory solve preserves interval Newton");
             RealVariable y("newton_boolean_y");
             RealExpression ey = y;
             RealSpace newton_space({x, y});
@@ -3172,12 +3172,12 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] unit propagation on single atom");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] unit propagation on single atom");
             ContinuousPredicate formula = (ex >= 0);
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0, 1)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_epsilon_sat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] decisions="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] decisions="
                                  << solve_result.statistics().boolean_decisions
                                  << " propagations=" << solve_result.statistics().boolean_propagations
                                  << " reasoned=" << solve_result.statistics().boolean_reasoned_propagations
@@ -3193,7 +3193,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] zero theory box budget still permits Boolean UNSAT");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] zero theory box budget still permits Boolean UNSAT");
             SmtSolver bounded_solver(SmtSolverConfiguration(
                 0.125_x,
                 std::numeric_limits<SizeType>::max(),
@@ -3212,7 +3212,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] zero global box budget stops before theory");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] zero global box budget stops before theory");
             SmtSolver bounded_solver(SmtSolverConfiguration(
                 0.125_x,
                 std::numeric_limits<SizeType>::max(),
@@ -3231,7 +3231,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] zero box budget propagates partial theory UNKNOWN");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] zero box budget propagates partial theory UNKNOWN");
             SmtSolver bounded_solver(SmtSolverConfiguration(
                 0.125_x,
                 std::numeric_limits<SizeType>::max(),
@@ -3258,7 +3258,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] one-box global budget permits one theory check");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] one-box global budget permits one theory check");
             SmtSolver bounded_solver(SmtSolverConfiguration(
                 0.125_x,
                 std::numeric_limits<SizeType>::max(),
@@ -3274,13 +3274,13 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] Boolean contradiction pruned before theory");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] Boolean contradiction pruned before theory");
             ContinuousPredicate atom = (ex >= 0);
             ContinuousPredicate formula = atom && (!atom);
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0, 1)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] contradiction decisions="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] contradiction decisions="
                                  << solve_result.statistics().boolean_decisions
                                  << " propagations=" << solve_result.statistics().boolean_propagations
                                  << " conflicts=" << solve_result.statistics().boolean_conflicts
@@ -3290,14 +3290,14 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] partial theory conflict before free Boolean branch");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] partial theory conflict before free Boolean branch");
             ContinuousPredicate forced_conflict = (ex >= 1) && (ex <= 0);
             ContinuousPredicate free_branch = (ex >= -1) || (ex <= 2);
             ContinuousPredicate formula = forced_conflict && free_branch;
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0, 1)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] partial conflict decisions="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] partial conflict decisions="
                                  << solve_result.statistics().boolean_decisions
                                  << " propagations=" << solve_result.statistics().boolean_propagations
                                  << " theory_checks=" << solve_result.statistics().theory_checks
@@ -3319,7 +3319,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] minimize theory conflict nogood");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] minimize theory conflict nogood");
             ContinuousPredicate conflict = (ex >= 1) && (ex <= 0);
             ContinuousPredicate irrelevant = (ex >= -100);
             ContinuousPredicate free_branch = (ex >= -2) || (ex <= 2);
@@ -3327,7 +3327,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0, 1)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] minimization_checks="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] minimization_checks="
                                  << solve_result.statistics().theory_minimization_checks
                                  << " raw=" << solve_result.statistics().theory_nogood_raw_literals
                                  << " minimized="
@@ -3344,7 +3344,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] minimize theory conflict nogood with multiple irrelevant literals");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] minimize theory conflict nogood with multiple irrelevant literals");
             ContinuousPredicate conflict = (ex >= 1) && (ex <= 0);
             ContinuousPredicate irrelevant_lower = (ex >= -100);
             ContinuousPredicate irrelevant_upper = (ex <= 100);
@@ -3354,7 +3354,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0, 1)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] minimization_checks="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] minimization_checks="
                                  << solve_result.statistics().theory_minimization_checks
                                  << " raw=" << solve_result.statistics().theory_nogood_raw_literals
                                  << " minimized="
@@ -3368,7 +3368,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] bound theory nogood minimization work");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] bound theory nogood minimization work");
             SmtSolver bounded_solver(SmtSolverConfiguration(0.125_x, 1u));
             ContinuousPredicate conflict = (ex >= 1) && (ex <= 0);
             ContinuousPredicate irrelevant_lower = (ex >= -100);
@@ -3379,7 +3379,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
             SmtResult solve_result = bounded_solver.solve(
                 space, ExactBoxType({ExactIntervalType(0, 1)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] budget=1 minimization_checks="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] budget=1 minimization_checks="
                                  << solve_result.statistics().theory_minimization_checks
                                  << " raw=" << solve_result.statistics().theory_nogood_raw_literals
                                  << " minimized="
@@ -3403,7 +3403,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] analyze Boolean conflict with 1-UIP");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] analyze Boolean conflict with 1-UIP");
             ContinuousPredicate a = (ex >= 0);
             ContinuousPredicate b = (ex <= 0);
             ContinuousPredicate formula =
@@ -3411,7 +3411,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0, 0)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] analyzed="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] analyzed="
                                  << solve_result.statistics().boolean_conflicts_analyzed
                                  << " learned_clauses=" << solve_result.statistics().learned_clauses
                                  << " learned_literals_total=" << solve_result.statistics().learned_clause_literals
@@ -3435,7 +3435,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] learned clause propagation after backjump");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] learned clause propagation after backjump");
             ContinuousPredicate a = (ex >= -2);
             ContinuousPredicate b = (ex >= -1);
             ContinuousPredicate c = (ex >= 0);
@@ -3444,7 +3444,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0, 0)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] learned="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] learned="
                                  << solve_result.statistics().learned_clauses
                                  << " learned_propagations="
                                  << solve_result.statistics().learned_clause_propagations
@@ -3455,7 +3455,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] bounded learned database remains stable");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] bounded learned database remains stable");
             SmtSolver pruning_solver(SmtSolverConfiguration(
                 0.125_x, std::numeric_limits<SizeType>::max(), 1u));
             ContinuousPredicate a = (ex >= 0);
@@ -3473,7 +3473,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
             SmtResult solve_result = pruning_solver.solve(
                 space, ExactBoxType({ExactIntervalType(-1, 1)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] learned="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] learned="
                                  << solve_result.statistics().learned_clauses
                                  << " activity_bumps="
                                  << solve_result.statistics().learned_clause_activity_bumps
@@ -3489,7 +3489,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] conservative pruning preserves protected learned clauses");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] conservative pruning preserves protected learned clauses");
             SmtSolver pruning_solver(SmtSolverConfiguration(
                 0.125_x, std::numeric_limits<SizeType>::max(), 1u));
             ContinuousPredicate a = (ex >= -0.75_x);
@@ -3516,7 +3516,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
             SmtResult solve_result = pruning_solver.solve(
                 space, ExactBoxType({ExactIntervalType(-1, 1)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] learned="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] learned="
                                  << solve_result.statistics().learned_clauses
                                  << " activity_bumps="
                                  << solve_result.statistics().learned_clause_activity_bumps
@@ -3533,7 +3533,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] semantically equivalent atoms share one Boolean variable");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] semantically equivalent atoms share one Boolean variable");
             RealVariable y("y");
             RealExpression ey = y;
             RealSpace xy_space({x, y});
@@ -3553,7 +3553,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] structurally identical atoms share one Boolean variable");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] structurally identical atoms share one Boolean variable");
             ContinuousPredicate first = (ex <= 0);
             ContinuousPredicate second = (ex <= 0);
             ARIADNE_TESTING_PROVE(first.node_raw_ptr() != second.node_raw_ptr());
@@ -3567,7 +3567,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] Boolean constant folding avoids theory work");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] Boolean constant folding avoids theory work");
             ContinuousPredicate atom = (ex >= 0);
 
             SmtResult folded_false = solver.solve(
@@ -3594,7 +3594,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] Boolean constants");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] Boolean constants");
             ExactBoxType domain({ExactIntervalType(-1, 1)});
 
             SmtResult true_result = solver.solve(space, domain, ContinuousPredicate(true));
@@ -3620,14 +3620,14 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] conjunction UNSAT: x>=1 and x<=0 on [0,1]");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] conjunction UNSAT: x>=1 and x<=0 on [0,1]");
             ContinuousPredicate formula = (ex >= 1) && (ex <= 0);
             SmtResult solve_result = solver.solve(space, ExactBoxType({ExactIntervalType(0, 1)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] disjunction EPSILON_SAT: x<0 or x>1 on [0,0.0625]");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] disjunction EPSILON_SAT: x<0 or x>1 on [0,0.0625]");
             ContinuousPredicate formula = (ex < 0) || (ex > 1);
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0.0_x, 0.0625_x)}), formula);
@@ -3639,14 +3639,14 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] theory conflict clause reused by Boolean propagation");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] theory conflict clause reused by Boolean propagation");
             ContinuousPredicate left = (ex < 0);
             ContinuousPredicate right = (ex > 1);
             ContinuousPredicate formula = left || right;
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0.5_x, 0.5_x)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] theory_learned="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] theory_learned="
                                  << solve_result.statistics().theory_learned_clauses
                                  << " theory_learned_literals="
                                  << solve_result.statistics().theory_learned_clause_literals
@@ -3660,7 +3660,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] DP resolution UNKNOWN propagates through Boolean theory search");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] DP resolution UNKNOWN propagates through Boolean theory search");
             SmtSolver tiny_epsilon_solver(SmtSolverConfiguration(
                 1e-30_pr,
                 std::numeric_limits<SizeType>::max(),
@@ -3682,7 +3682,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] global box budget stops further Boolean search");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] global box budget stops further Boolean search");
             SmtSolver bounded_solver(SmtSolverConfiguration(
                 0.125_x,
                 std::numeric_limits<SizeType>::max(),
@@ -3698,12 +3698,12 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] trail backtracking across Boolean branches");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] trail backtracking across Boolean branches");
             ContinuousPredicate formula = (ex < 0) || (ex > 1);
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0.5_x, 0.5_x)}), formula);
             ARIADNE_TESTING_PROVE(solve_result.is_unsat());
-            ARIADNE_TESTING_NOTE("[smt-dpll-stats] trail decisions="
+            ARIADNE_TESTING_NOTE("[smt-cdcl-stats] trail decisions="
                                  << solve_result.statistics().boolean_decisions
                                  << " propagations=" << solve_result.statistics().boolean_propagations
                                  << " reasoned=" << solve_result.statistics().boolean_reasoned_propagations
@@ -3727,7 +3727,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] disjunction UNSAT: x<0 or x>1 on [0.375,0.625]");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] disjunction UNSAT: x<0 or x>1 on [0.375,0.625]");
             ContinuousPredicate formula = (ex < 0) || (ex > 1);
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0.375_x, 0.625_x)}), formula);
@@ -3735,7 +3735,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] negated atom preserves strict boundary: !(x<=0) at x=-epsilon");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] negated atom preserves strict boundary: !(x<=0) at x=-epsilon");
             ContinuousPredicate formula = !(ex <= 0);
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(-0.125_x, -0.125_x)}), formula);
@@ -3743,7 +3743,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] disequality expands to theory alternatives: x!=0 at x=0");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] disequality expands to theory alternatives: x!=0 at x=0");
             ContinuousPredicate formula = (ex != 0);
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(0, 0)}), formula);
@@ -3752,7 +3752,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] audit relation and negation delta-boundaries");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] audit relation and negation delta-boundaries");
 
             auto require_epsilon_sat = [&](const String& label,
                                            const ContinuousPredicate& formula,
@@ -3848,7 +3848,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] mixed transcendental Boolean formula");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] mixed transcendental Boolean formula");
             ContinuousPredicate formula = ((sin(ex) == 0) || (cos(ex) == 0)) && (ex >= 3);
             SmtResult solve_result = solver.solve(
                 space, ExactBoxType({ExactIntervalType(3, 4)}), formula);
@@ -3890,7 +3890,7 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         }
 
         {
-            ARIADNE_TESTING_NOTE("[smt-dpll] sequential/parallel theory agreement");
+            ARIADNE_TESTING_NOTE("[smt-cdcl] sequential/parallel theory agreement");
             auto& thread_manager = ThreadManager::instance();
             ConcurrencyGuard concurrency_guard(thread_manager);
             SizeType parallel_concurrency = thread_manager.maximum_concurrency() >= 2u

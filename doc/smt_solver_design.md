@@ -220,7 +220,7 @@ reduce DP-resolution exhaustion without changing the resource budget.
 
 The implementation is split across:
 
-- `source/solvers/smt_solver.hpp/.cpp`: numerical search, DPLL/CDCL
+- `source/solvers/smt_solver.hpp/.cpp`: numerical search, CDCL
   integration, sequential and parallel search, statistics and result handling.
 - `source/solvers/smt_boolean.hpp/.cpp`: Boolean encoding and canonicalization
   of theory atoms.
@@ -477,7 +477,7 @@ where it protects optional access or changes observable work.
 Optional control state is removed when absence is not representable in the real
 solver flow. Sensitivity selection, learned-clause protection and CDCL pivot
 eligibility use explicit state whose combinations correspond to semantic decisions
-rather than evaluation-order branches. DPLL literal assignment is likewise structural: callers select only unassigned
+rather than evaluation-order branches. CDCL literal assignment is likewise structural: callers select only unassigned
 variables, so reassignment/conflict states are not represented inside the assignment
 primitive. UNKNOWN box-processing statistics encode the only currently reachable
 terminal-uncertified case directly instead of carrying a redundant Boolean flag.
@@ -500,7 +500,7 @@ The following approaches were tried or considered and deliberately rejected:
 - multiple-precision terminal fallback or unbounded exact search geometry:
   the solver architecture is deliberately DP-only;
 - coverage tests based on unstable optimizer degeneracies;
-- unbounded/nonterminating DPLL constructions created solely to hit a rare
+- unbounded/nonterminating CDCL constructions created solely to hit a rare
   branch;
 - preserving branches known to be unreachable merely so they can be
   artificially exercised.
@@ -858,7 +858,7 @@ nominal box limit of one, the run was still interruptible only after more than
 18 minutes, while constructing the network and analytic Lie expression took
 only about 0.002 s in Release. A box budget limits completed calls to
 `_process_box`; it does not bound the work performed *inside* one box. The
-previous benchmark simultaneously routed the unsafe union through DPLL(T),
+previous benchmark simultaneously routed the unsafe union through CDCL,
 enabled nonlinear candidate witness search, and enabled derivative-assisted
 monotone contraction. Any of those per-box/theory operations may dominate
 before the outer box counter can advance.
@@ -3802,7 +3802,7 @@ second lexicographic pair is regular and contracts the box. The run reports
 bounded singular-only fallback policy; no rank scoring is justified yet.
 
 Before extending subsystem selection further, the Newton configuration path is
-now covered through Boolean/DPLL solving. The earlier integration changed the
+now covered through CDCL solving. The earlier integration changed the
 nested bounded theory solver to preserve the full parent
 `SmtSolverConfiguration`; this must be observable rather than assumed.
 Benchmark mode `smt-boolean-contract` solves the same two-equation regular
@@ -3811,17 +3811,17 @@ one-box theory budget and Interval Newton enabled. It should accumulate one
 Newton attempt and one effective contraction from the nested theory solver,
 then return `UNKNOWN/RESOURCE_EXHAUSTED` after the contracted root is split.
 A unit regression also fixes the default/opt-in configuration flag and the
-DPLL propagation behavior.
+CDCL propagation behavior.
 
 
-The Boolean/DPLL propagation gate also passes. Mode
+The CDCL propagation gate also passes. Mode
 `smt-boolean-contract` performs one theory check and the nested bounded theory
 solver records exactly one Interval Newton attempt and one effective
 contraction, with no Newton infeasibility proof or singular skip. It processes
 one box, splits once, and returns `UNKNOWN/RESOURCE_EXHAUSTED` under the
 one-box budget. Total runtime is about 0.352 ms, with about 0.144 ms attributed
 to Newton. This confirms that the complete parent solver configuration,
-including the opt-in Newton flag, now survives the Boolean/DPLL theory-solving
+including the opt-in Newton flag, now survives the CDCL theory-solving
 boundary.
 
 Functional correctness is therefore sufficient to move to the changed-tree
@@ -5242,3 +5242,12 @@ Regression covers successful reuse, independent witness validation,
 repeated solves, impossible branches, zero budget and a broad-domain
 witness that may need ordinary numerical search. Benchmark flag
 --reuse-witness 0,1 requires --mode boolean --cache 1 when enabled.
+
+### 2026-12-12 - Terminology
+
+Use CDCL consistently for the shared Boolean engine in both SAT and SMT.
+In SMT, distinguish CDCL Boolean search from validated theory checking and
+ICP numerical search. Retain the published DPLL(ICP) terminology in the
+completeness discussion and historical references to the former
+`SmtDpllSearch` class. Update diagnostic labels and benchmark comments
+without changing executable behavior or test expectations.

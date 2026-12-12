@@ -452,7 +452,7 @@ Int main(Int argc, const char* argv[]) {
                   << construction_stopwatch.elapsed_seconds() << " s" << std::endl;
 
         // For diagnosis and performance, use direct primitive conjunctions rather
-        // than routing the unsafe union through DPLL(T). The decomposition is
+        // than routing the unsafe union through CDCL. The decomposition is
         // logically exact: XU is the union of these three components, so the
         // unsafe obligation is UNSAT iff all three component queries are UNSAT.
         //

@@ -23,7 +23,7 @@
  */
 
 /** @file benchmark_smt_barr3_boolean.cpp
- *  @brief Compare DPLL(T) and matched-domain direct disjunction search on Barr3.
+ *  @brief Compare CDCL and matched-domain direct disjunction search on Barr3.
  */
 #include <array>
 #include <iostream>
