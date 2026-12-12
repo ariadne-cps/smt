@@ -5089,3 +5089,38 @@ same GCC-safe direct fixture registration implementation.
 Validation: registration counts, assertion counts, diagnostic routing and
 submodule constraints were checked statically before committing; actual
 compiler, test and sanitizer results remain pending until GitHub Actions.
+
+### 2026-12-12 - Matched-domain Barr3 Boolean/theory benchmark
+
+Pure-CNF portfolio and partition experiments in CDCL do not measure the
+cost of numerical theory calls. Preserve the existing Barr3 benchmark
+with tight component domains, and add benchmark_smt_barr3_boolean on the
+same published weights and Lie expression. The unsafe query is B>=0
+AND (sphere OR rectangle1 OR rectangle2). Direct mode solves its three
+primitive conjunctions on the same full domain as Boolean mode, with
+identical positive predicates, epsilon, numerical contractors and a
+single cumulative box-processing budget. Unlike the old benchmark,
+rectangle membership is an explicit predicate, not a tighter exact
+input box. The two modes are exact-logically equivalent; their search
+and epsilon witness paths can differ. The Lie query compares the same
+two-atom conjunction through both APIs; the singleton-origin witness
+query has a known positive barrier and a disjunction, for calibration.
+All epsilon witnesses are checked against at least one original
+relaxed conjunction. No hardcoded UNSAT verdict for the published unsafe
+or Lie obligation. A small independent tanh regression exercises SAT,
+UNSAT and budget exhaustion.
+
+The numerical search is serial or parallel through existing APIs, and
+the Boolean mode still uses a sequential CDCL adapter. ThreadManager
+controls numerical workers; no nested pools or CDCL changes here.
+Candidate search, monotone and sensitivity split are disabled for the
+first geometric-split calibration; witness probing, hull and shaving
+are enabled. Theory nogood minimization budget is explicit, default zero.
+Report median wall time, numerical phase counters and times, Boolean
+decisions/conflicts, theory calls/conflicts/learning, and counts of each
+result status across measured samples. UNKNOWN timings measure bounded
+work, not time to proof. A box budget is not a wall-clock timeout:
+compilation and individual validated contractor calls may still be
+expensive. Start with one box before increasing budgets. No dependencies
+or production solver changes; the earlier CDCL finite-grid experiment
+is not a continuous-real certification benchmark.

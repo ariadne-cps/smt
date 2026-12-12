@@ -39,6 +39,7 @@
 #include "logging/test_runner.hpp"
 #include "smt/smt_solver.hpp"
 #include "smt_barr3_full64.hpp"
+#include "../benchmarks/smt_benchmark_disjunction.hpp"
 
 #include "ariadne-testing.hpp"
 
@@ -49,6 +50,36 @@ class TestSmtNeuralBenchmarks : public Ariadne::Testing::ContextFixture {
     using ContextFixture::ContextFixture;
 
   public:
+    Void test_matched_disjunction() {
+        using namespace Ariadne::SmtBenchmark;
+        RealVariable x("neural_disjunction_x");
+        RealExpression ex = x;
+        RealSpace space({x});
+        const ExactBoxType domain({ExactIntervalType(0.0_x, 0.0_x)});
+        const ContinuousPredicate output = tanh(ex) >= -0.5_x;
+        const ContinuousPredicate left = ex < -1;
+        const ContinuousPredicate right = ex > 1;
+        const ContinuousPredicate inside = ex >= 0;
+        const SmtSolver solver(SmtSolverConfiguration(0.00001_x, 0u,
+            std::numeric_limits<SizeType>::max(), 16u,
+            false, false, false, true, true, true));
+        const Disjunction sat{Branch({primitive(left), primitive(output)}),
+                              Branch({primitive(inside), primitive(output)})};
+        const auto direct_sat = solve_disjunction(space, domain, sat, 16u, 0u, false);
+        const auto boolean_sat = solver.solve(space, domain, output && (left || inside));
+        ARIADNE_TESTING_PROVE(direct_sat.is_epsilon_sat());
+        ARIADNE_TESTING_PROVE(boolean_sat.is_epsilon_sat());
+        ARIADNE_TESTING_PROVE(witness_satisfies_disjunction(solver, space, sat, direct_sat.witness()));
+        ARIADNE_TESTING_PROVE(witness_satisfies_disjunction(solver, space, sat, boolean_sat.witness()));
+        const Disjunction unsat{Branch({primitive(left), primitive(output)}),
+                                Branch({primitive(right), primitive(output)})};
+        ARIADNE_TESTING_PROVE(solve_disjunction(space, domain, unsat, 16u, 0u, false).is_unsat());
+        ARIADNE_TESTING_PROVE(solver.solve(space, domain, output && (left || right)).is_unsat());
+        const auto limited = solve_disjunction(space, domain, sat, 0u, 0u, false);
+        ARIADNE_TESTING_PROVE(limited.is_unknown());
+        ARIADNE_TESTING_EXPECT_EQUAL(limited.unknown_reason(), SmtUnknownReason::RESOURCE_EXHAUSTED);
+    }
+
     Void test_barr3_full64_smoke() {
         ARIADNE_TESTING_NOTE("=== SMT neural regression: published Barr3 2-64-64-1 ===");
 
@@ -103,5 +134,6 @@ class TestSmtNeuralBenchmarks : public Ariadne::Testing::ContextFixture {
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_smt_neural_benchmarks");
     ARIADNE_TESTING_ADD_TEST(TestSmtNeuralBenchmarks, test_barr3_full64_smoke);
+    ARIADNE_TESTING_ADD_TEST(TestSmtNeuralBenchmarks, test_matched_disjunction);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }
