@@ -5207,3 +5207,38 @@ direct mode ignores the flag. Keep the default off until results and
 regressions justify enabling. Tests compare status, independently verify
 witnesses, require hits and identical box/check counts, check cache
 lifetime, opposite polarity/disequality, and zero-budget UNKNOWN.
+
+### 2026-12-12 - Partial witness certificate reuse at completion
+
+Barr3 four-box paired cache experiment (five samples, one warmup, serial,
+minimize=0): cache off/on medians unsafe 1212.771/1049.358 ms,
+Lie 8193.889/8460.003 ms, witness 253.328/206.348 ms. Compilation
+177/46, 431/447, 90/45 ms, respectively. Hits/misses 6/7, 0/2, 1/3.
+All paired statuses and reported search counters agreed: unsafe and Lie
+UNKNOWN, witness EPSILON_SAT. Lie makes only one theory check, hence no
+cache hit. The slight regression is not established as cache overhead.
+Retain cache opt-in pending wider testing.
+
+Add opt-in theory_witness_reuse_enabled (requires the compilation cache;
+default false). Store the latest certified partial witness box and the
+precise normalized signed alternatives that certified it. Do not retain
+witnesses from optional nogood minimization. At a complete assignment's
+selected conjunction, compile missing alternatives as before, then reuse
+only if every previously uncertified alternative is validated on that
+same box using the existing epsilon predicate. Previously certified
+alternatives are identified by their stable invocation-local addresses;
+no reuse across boxes, signed alternatives, spaces, configurations or
+invocations. Backtracking does not invalidate a certificate for the fixed
+box, but opposite signs and different disequality alternatives must be
+validated separately. If revalidation fails, run the ordinary numerical
+search; failure is neither a conflict nor a proof of UNSAT. Partial
+checks themselves are not skipped. Revalidation can avoid a processed-box
+charge (no contractor or subdivision); it is accounted separately by
+attempts, successes and elapsed seconds (also included in epsilon check
+seconds). The remaining budget still applies to fallback search. This may
+obtain EPSILON_SAT at a budget where the baseline is UNKNOWN, by validated
+reuse rather than additional box search. No change to proof semantics.
+Regression covers successful reuse, independent witness validation,
+repeated solves, impossible branches, zero budget and a broad-domain
+witness that may need ordinary numerical search. Benchmark flag
+--reuse-witness 0,1 requires --mode boolean --cache 1 when enabled.

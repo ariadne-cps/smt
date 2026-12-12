@@ -542,7 +542,8 @@ SmtSolverConfiguration::SmtSolverConfiguration(
     Bool interval_newton_reduction_enabled,
     Bool preclassification_enabled,
     Bool adaptive_preclassification_enabled,
-    Bool theory_compilation_cache_enabled)
+    Bool theory_compilation_cache_enabled,
+    Bool theory_witness_reuse_enabled)
     : _epsilon(epsilon),
       _theory_minimization_budget(theory_minimization_budget),
       _learned_clause_limit(learned_clause_limit),
@@ -558,10 +559,12 @@ SmtSolverConfiguration::SmtSolverConfiguration(
       _interval_newton_reduction_enabled(interval_newton_reduction_enabled),
       _preclassification_enabled(preclassification_enabled),
       _adaptive_preclassification_enabled(adaptive_preclassification_enabled),
-      _theory_compilation_cache_enabled(theory_compilation_cache_enabled) {
+      _theory_compilation_cache_enabled(theory_compilation_cache_enabled),
+      _theory_witness_reuse_enabled(theory_witness_reuse_enabled) {
     ARIADNE_PRECONDITION(epsilon > ExactDouble(0));
     ARIADNE_PRECONDITION(
         not adaptive_preclassification_enabled || preclassification_enabled);
+    ARIADNE_PRECONDITION(not theory_witness_reuse_enabled || theory_compilation_cache_enabled);
 }
 
 SmtResult::SmtResult(SmtResultStatus status, SmtSearchStatistics statistics)
@@ -1853,6 +1856,9 @@ Void accumulate_statistics(SmtSearchStatistics& target, const SmtSearchStatistic
     target.theory_checks += source.theory_checks;
     target.theory_compilation_cache_hits += source.theory_compilation_cache_hits;
     target.theory_compilation_cache_misses += source.theory_compilation_cache_misses;
+    target.theory_witness_reuse_attempts += source.theory_witness_reuse_attempts;
+    target.theory_witness_reuse_successes += source.theory_witness_reuse_successes;
+    target.theory_witness_reuse_seconds += source.theory_witness_reuse_seconds;
     target.theory_conflicts += source.theory_conflicts;
     target.theory_learned_clauses += source.theory_learned_clauses;
     target.theory_learned_clause_literals += source.theory_learned_clause_literals;
@@ -2600,7 +2606,38 @@ class SmtCdclSearch : private CdclSolver,
                  : CdclTheoryFeedback::unknown();
     }
 
-    SmtResult _solve_theory_literals(const SelectedAlternatives& selected) {
+    // The certificate is for one fixed witness box and exact signed alternatives.
+    // Backtracking does not invalidate it: removed alternatives are irrelevant,
+    // while new or opposite alternatives must be independently validated.
+    bool _revalidate_partial_witness(const SelectedAlternatives& selected) {
+        if (not _partial_witness) {
+            return false;
+        }
+        ++_statistics.theory_witness_reuse_attempts;
+        const auto start = std::chrono::steady_clock::now();
+        bool valid = true;
+        for (const auto* alternative: selected) {
+            if (std::find(_partial_witness_alternatives.begin(),
+                          _partial_witness_alternatives.end(), alternative) !=
+                _partial_witness_alternatives.end()) {
+                continue;
+            }
+            if (not _solver._epsilon_satisfied(*_partial_witness, *alternative->compiled)) {
+                valid = false;
+                break;
+            }
+        }
+        const double seconds = elapsed_seconds(start);
+        _statistics.theory_witness_reuse_seconds += seconds;
+        _statistics.epsilon_check_seconds += seconds;
+        if (valid) {
+            ++_statistics.theory_witness_reuse_successes;
+        }
+        return valid;
+    }
+
+    SmtResult _solve_theory_literals(const SelectedAlternatives& selected,
+                                   bool completing = false) {
         const SizeType limit = _solver.configuration().box_processing_limit();
         const SizeType processed = _statistics.boxes_processed;
         const SizeType remaining = limit - std::min(processed, limit);
@@ -2652,6 +2689,12 @@ class SmtCdclSearch : private CdclSolver,
         if (compiled.empty()) {
             return SmtResult::epsilon_sat(singleton_box(_domain.midpoint()));
         }
+        // A successful certificate avoids a second numerical box search.
+        // An unsuccessful check proves nothing and falls back to normal search.
+        if (completing && _solver.configuration().theory_witness_reuse_enabled() &&
+            this->_revalidate_partial_witness(selected)) {
+            return SmtResult::epsilon_sat(*_partial_witness);
+        }
         // Each search owns its boxes, contractors and scratch state.
         const SmtSolver::ConjunctionReference conjunction(compiled);
         return _parallel
@@ -2681,6 +2724,11 @@ class SmtCdclSearch : private CdclSolver,
             // Minimization is optional: keep the previously proven conflict
             // if a smaller explanation cannot be certified within the budget.
             if (not minimizing) {
+                if (_solver.configuration().theory_witness_reuse_enabled() &&
+                    result.is_epsilon_sat()) {
+                    _partial_witness = result.witness();
+                    _partial_witness_alternatives = literals;
+                }
                 this->_stop_on_theory_budget_exhaustion(result);
             }
             return interpretation.consistent;
@@ -2722,7 +2770,7 @@ class SmtCdclSearch : private CdclSolver,
         SizeType atom,
         SelectedAlternatives& literals) {
         if (atom == alternatives.size()) {
-            SmtResult result = this->_solve_theory_literals(literals);
+            SmtResult result = this->_solve_theory_literals(literals, true);
             SmtSolverTestSupport::accumulate_statistics(_statistics, result.statistics());
             auto interpretation = SmtSolverTestSupport::interpret_theory_result(result);
             _theory_unknown_reason = SmtSolverTestSupport::combine_unknown_reasons(
@@ -2751,6 +2799,8 @@ class SmtCdclSearch : private CdclSolver,
     SmtUnknownReason _theory_unknown_reason = SmtUnknownReason::NONE;
     SmtSearchStatistics _statistics;
     std::vector<std::array<std::optional<CachedAlternatives>, 2u>> _atom_cache;
+    std::optional<UpperBoxType> _partial_witness;
+    SelectedAlternatives _partial_witness_alternatives;
 };
 
 SmtResult SmtSolver::solve(const RealSpace& space,

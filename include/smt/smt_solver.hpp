@@ -91,7 +91,8 @@ class SmtSolverConfiguration {
         Bool interval_newton_reduction_enabled = false,
         Bool preclassification_enabled = false,
         Bool adaptive_preclassification_enabled = false,
-        Bool theory_compilation_cache_enabled = false);
+        Bool theory_compilation_cache_enabled = false,
+        Bool theory_witness_reuse_enabled = false);
 
     //! \brief The logical epsilon used for weakening constraints.
     ExactDouble epsilon() const { return _epsilon; }
@@ -152,6 +153,10 @@ class SmtSolverConfiguration {
     //! Reuse compiled signed-atom alternatives within one Boolean solve.
     Bool theory_compilation_cache_enabled() const { return _theory_compilation_cache_enabled; }
 
+    //! Revalidate a partial theory witness at complete Boolean assignments.
+    //! Requires the signed-atom compilation cache.
+    Bool theory_witness_reuse_enabled() const { return _theory_witness_reuse_enabled; }
+
   private:
     ExactDouble _epsilon;
     SizeType _theory_minimization_budget;
@@ -169,6 +174,7 @@ class SmtSolverConfiguration {
     Bool _preclassification_enabled;
     Bool _adaptive_preclassification_enabled;
     Bool _theory_compilation_cache_enabled;
+    Bool _theory_witness_reuse_enabled;
 };
 
 //! \ingroup Solvers
@@ -255,6 +261,9 @@ struct SmtSearchStatistics {
     SizeType theory_checks = 0u;
     SizeType theory_compilation_cache_hits = 0u;
     SizeType theory_compilation_cache_misses = 0u;
+    SizeType theory_witness_reuse_attempts = 0u;
+    SizeType theory_witness_reuse_successes = 0u;
+    double theory_witness_reuse_seconds = 0.0;
     SizeType theory_conflicts = 0u;
     SizeType theory_learned_clauses = 0u;
     SizeType theory_learned_clause_literals = 0u;

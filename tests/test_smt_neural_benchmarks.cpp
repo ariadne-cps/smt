@@ -125,6 +125,59 @@ class TestSmtNeuralBenchmarks : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_EQUAL(exhausted.statistics().boxes_processed, 0u);
     }
 
+    Void test_partial_witness_reuse() {
+        using namespace Ariadne::SmtBenchmark;
+        RealVariable x("witness_reuse_x");
+        RealExpression ex = x;
+        RealSpace space({x});
+        const ExactBoxType origin({ExactIntervalType(0, 0)});
+        const ContinuousPredicate output = tanh(ex) >= -0.5_x;
+        const ContinuousPredicate left = ex < -1;
+        const ContinuousPredicate right = ex > 1;
+        const ContinuousPredicate inside = ex >= 0;
+        const auto config = [](SizeType budget, bool reuse) {
+            return SmtSolverConfiguration(0.00001_pr, 0u,
+                std::numeric_limits<SizeType>::max(), budget,
+                false, false, false, true, true, true,
+                false, false, false, false, false, true, reuse);
+        };
+        const SmtSolver baseline(config(16u, false));
+        const SmtSolver solver(config(16u, true));
+        const auto formula = output && (left || inside);
+        const auto reference = baseline.solve(space, origin, formula);
+        const auto result = solver.solve(space, origin, formula);
+        const Disjunction branches{Branch({primitive(output), primitive(left)}),
+                                   Branch({primitive(output), primitive(inside)})};
+        ARIADNE_TESTING_PROVE(reference.is_epsilon_sat());
+        ARIADNE_TESTING_PROVE(result.is_epsilon_sat());
+        ARIADNE_TESTING_PROVE(witness_satisfies_disjunction(solver, space, branches, result.witness()));
+        ARIADNE_TESTING_PROVE(result.statistics().theory_witness_reuse_successes > 0u);
+        ARIADNE_TESTING_PROVE(result.statistics().boxes_processed < reference.statistics().boxes_processed);
+        const auto again = solver.solve(space, origin, formula);
+        ARIADNE_TESTING_EXPECT_EQUAL(again.statistics().theory_witness_reuse_successes,
+                                     result.statistics().theory_witness_reuse_successes);
+        // A witness for the forced output alone cannot certify an impossible branch.
+        const auto impossible = solver.solve(space, origin, output && (left || right));
+        ARIADNE_TESTING_PROVE(impossible.is_unsat());
+        ARIADNE_TESTING_EXPECT_EQUAL(impossible.statistics().theory_witness_reuse_successes, 0u);
+        // Zero budget cannot manufacture a partial witness.
+        const SmtSolver limited(config(0u, true));
+        const auto exhausted = limited.solve(space, origin, formula);
+        ARIADNE_TESTING_PROVE(exhausted.is_unknown());
+        ARIADNE_TESTING_EXPECT_EQUAL(exhausted.statistics().theory_witness_reuse_successes, 0u);
+
+        // A partial witness over a broad domain need not satisfy a later atom.
+        // The ordinary numerical search must still be able to certify a subbox.
+        const ExactBoxType domain({ExactIntervalType(0, 1)});
+        const ContinuousPredicate low = ex <= 0.25_x;
+        const ContinuousPredicate high = ex >= 0.75_x;
+        const Disjunction separated{Branch({primitive(output), primitive(low)}),
+                                     Branch({primitive(output), primitive(high)})};
+        const auto fallback = solver.solve(space, domain, output && (low || high));
+        ARIADNE_TESTING_PROVE(fallback.is_epsilon_sat());
+        ARIADNE_TESTING_PROVE(witness_satisfies_disjunction(solver, space, separated, fallback.witness()));
+    }
+
     Void test_barr3_full64_smoke() {
         ARIADNE_TESTING_NOTE("=== SMT neural regression: published Barr3 2-64-64-1 ===");
 
@@ -181,5 +234,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSmtNeuralBenchmarks, test_barr3_full64_smoke);
     ARIADNE_TESTING_ADD_TEST(TestSmtNeuralBenchmarks, test_matched_disjunction);
     ARIADNE_TESTING_ADD_TEST(TestSmtNeuralBenchmarks, test_signed_atom_cache);
+    ARIADNE_TESTING_ADD_TEST(TestSmtNeuralBenchmarks, test_partial_witness_reuse);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }
