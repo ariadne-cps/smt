@@ -60,7 +60,7 @@ class TestSmtNeuralBenchmarks : public Ariadne::Testing::ContextFixture {
         const ContinuousPredicate left = ex < -1;
         const ContinuousPredicate right = ex > 1;
         const ContinuousPredicate inside = ex >= 0;
-        const SmtSolver solver(SmtSolverConfiguration(0.00001_x, 0u,
+        const SmtSolver solver(SmtSolverConfiguration(0.00001_pr, 0u,
             std::numeric_limits<SizeType>::max(), 16u,
             false, false, false, true, true, true));
         const Disjunction sat{Branch({primitive(left), primitive(output)}),

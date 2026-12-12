@@ -61,7 +61,7 @@ inline SmtResult solve_disjunction(const RealSpace& space, const ExactBoxType& d
             reason = SmtSolverTestSupport::combine_unknown_reasons(reason, SmtUnknownReason::RESOURCE_EXHAUSTED);
             break;
         }
-        const SmtSolver solver(SmtSolverConfiguration(0.00001_x, minimization,
+        const SmtSolver solver(SmtSolverConfiguration(0.00001_pr, minimization,
             std::numeric_limits<SizeType>::max(), remaining,
             false, false, false, true, true, true));
         const auto result = parallel ? solver.solve_parallel(space, domain, branch)

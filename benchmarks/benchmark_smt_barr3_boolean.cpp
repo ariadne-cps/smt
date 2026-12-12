@@ -73,13 +73,13 @@ int main(int argc, const char* argv[]) {
                                    ExactIntervalType(0.0_x, 0.0_x)});
         const ContinuousPredicate barrier = network.barrier >= 0;
         const RealExpression sphere_value = sqr(ex + 1) + sqr(ey + 1);
-        const ContinuousPredicate sphere = sphere_value <= 0.16_x;
-        const ContinuousPredicate x_lower = ex >= 0.4_x;
-        const ContinuousPredicate x_upper_1 = ex <= 0.6_x;
-        const ContinuousPredicate x_upper_2 = ex <= 0.8_x;
-        const ContinuousPredicate y_lower = ey >= 0.1_x;
+        const ContinuousPredicate sphere = sphere_value <= 0.16_pr;
+        const ContinuousPredicate x_lower = ex >= 0.4_pr;
+        const ContinuousPredicate x_upper_1 = ex <= 0.6_pr;
+        const ContinuousPredicate x_upper_2 = ex <= 0.8_pr;
+        const ContinuousPredicate y_lower = ey >= 0.1_pr;
         const ContinuousPredicate y_upper_1 = ey <= 0.5_x;
-        const ContinuousPredicate y_upper_2 = ey <= 0.3_x;
+        const ContinuousPredicate y_upper_2 = ey <= 0.3_pr;
         const ContinuousPredicate lie = network.lie + network.barrier < 0;
         const ContinuousPredicate rectangle_1 = x_lower && x_upper_1 && y_lower && y_upper_1;
         const ContinuousPredicate rectangle_2 = x_lower && x_upper_2 && y_lower && y_upper_2;
@@ -124,7 +124,7 @@ int main(int argc, const char* argv[]) {
             const auto& domain = q == "witness" ? origin : full_domain;
             const auto& formula = q == "unsafe" ? unsafe : (q == "lie" ? lie_formula : witness_formula);
             const auto& branches = q == "unsafe" ? unsafe_branches : (q == "lie" ? lie_branches : witness_branches);
-            const SmtSolver solver(SmtSolverConfiguration(0.00001_x, min_budget,
+            const SmtSolver solver(SmtSolverConfiguration(0.00001_pr, min_budget,
                 std::numeric_limits<SizeType>::max(), budget,
                 false, false, false, true, true, true));
             std::optional<SmtResult> result;

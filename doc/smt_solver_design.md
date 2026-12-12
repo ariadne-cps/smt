@@ -5158,3 +5158,16 @@ theory clauses, and one exhaustion rather than requiring repeated calls.
 Add deterministic assertions for the six restored aggregate phase times.
 No dependency or CDCL changes. Re-run one-box calibration and then the
 witness with a larger box budget before broader parallel experiments.
+
+### 2026-12-12 - Portable precision-rounded Barr3 constants
+
+The new matched_disjunction regression failed on Linux Debug and sanitizer
+builds at ExactDouble::_checked_long_double: 0.00001_x requires an exact
+conversion from long double to double, which is not generally possible for
+non-dyadic decimal literals. macOS arm64 did not expose the issue because
+long double has double precision there. Use the existing _pr literal for
+precision-rounded non-dyadic decimals in the new benchmark, its helper and
+regression, and the original Barr3 benchmark's epsilon and region bounds.
+Keep _x for exactly representable dyadic constants. This preserves the
+intended double-precision inputs used in the macOS measurements; no change
+to the tested formulas, expected statuses, budgets or solver semantics.

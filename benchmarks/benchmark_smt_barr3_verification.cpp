@@ -458,18 +458,18 @@ Int main(Int argc, const char* argv[]) {
         //
         // Rectangle membership is encoded directly in each query domain. The
         // spherical component uses its tight bounding box plus the sphere literal.
-        ExactBoxType unsafe_sphere_domain({ExactIntervalType(-1.4_x, -0.6_x),
-                                           ExactIntervalType(-1.4_x, -0.6_x)});
-        ExactBoxType unsafe_rectangle_1_domain({ExactIntervalType(0.4_x, 0.6_x),
-                                                ExactIntervalType(0.1_x, 0.5_x)});
-        ExactBoxType unsafe_rectangle_2_domain({ExactIntervalType(0.4_x, 0.8_x),
-                                                ExactIntervalType(0.1_x, 0.3_x)});
+        ExactBoxType unsafe_sphere_domain({ExactIntervalType(-1.4_pr, -0.6_pr),
+                                           ExactIntervalType(-1.4_pr, -0.6_pr)});
+        ExactBoxType unsafe_rectangle_1_domain({ExactIntervalType(0.4_pr, 0.6_pr),
+                                                ExactIntervalType(0.1_pr, 0.5_x)});
+        ExactBoxType unsafe_rectangle_2_domain({ExactIntervalType(0.4_pr, 0.8_pr),
+                                                ExactIntervalType(0.1_pr, 0.3_pr)});
 
         RealExpression sphere_value = (ex + 1) * (ex + 1) + (ey + 1) * (ey + 1);
         SmtTheoryPrimitiveLiteral barrier_nonnegative =
             primitive(network.barrier >= 0);
         SmtTheoryPrimitiveLiteral sphere_inside =
-            primitive(sphere_value <= 0.16_x);
+            primitive(sphere_value <= 0.16_pr);
         SmtTheoryPrimitiveLiteral lie_violation =
             primitive((network.lie + network.barrier) < 0);
 
@@ -479,7 +479,7 @@ Int main(Int argc, const char* argv[]) {
         // an unbounded amount of wall time inside the per-box nonlinear candidate
         // optimiser / derivative contractors before the box budget was observed.
         SmtSolver solver(SmtSolverConfiguration(
-            0.00001_x,
+            0.00001_pr,
             std::numeric_limits<SizeType>::max(),
             std::numeric_limits<SizeType>::max(),
             box_limit,
