@@ -477,6 +477,12 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         no_conflict.interval_lookahead_overrides_geometric_splits = 3u;
         no_conflict.interval_lookahead_function_evaluations = 12u;
         no_conflict.interval_lookahead_evaluation_seconds = 0.75;
+        no_conflict.theory_compile_seconds = 0.125;
+        no_conflict.reduction_seconds = 0.25;
+        no_conflict.epsilon_check_seconds = 0.375;
+        no_conflict.witness_probe_seconds = 0.5;
+        no_conflict.split_seconds = 0.625;
+        no_conflict.candidate_search_seconds = 0.75;
         no_conflict.last_learned_clause_literals = 99u;
         no_conflict.last_learned_current_level_literals = 99u;
         no_conflict.last_backjump_level = 99u;
@@ -513,6 +519,12 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
             target.interval_lookahead_overrides_geometric_splits, 3u);
         ARIADNE_TESTING_EXPECT_EQUAL(target.interval_lookahead_function_evaluations, 12u);
         ARIADNE_TESTING_EXPECT_EQUAL(target.interval_lookahead_evaluation_seconds, 0.75);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.theory_compile_seconds, 0.125);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.reduction_seconds, 0.25);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.epsilon_check_seconds, 0.375);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.witness_probe_seconds, 0.5);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.split_seconds, 0.625);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.candidate_search_seconds, 0.75);
         ARIADNE_TESTING_EXPECT_EQUAL(target.last_learned_clause_literals, 11u);
         ARIADNE_TESTING_EXPECT_EQUAL(target.last_learned_current_level_literals, 7u);
         ARIADNE_TESTING_EXPECT_EQUAL(target.last_backjump_level, 5u);
@@ -3235,9 +3247,14 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
             ARIADNE_TESTING_PROVE(solve_result.is_unknown());
             ARIADNE_TESTING_PROVE(
                 solve_result.unknown_reason() == SmtUnknownReason::RESOURCE_EXHAUSTED);
-            ARIADNE_TESTING_PROVE(solve_result.statistics().theory_checks >= 2u);
+            // A global budget exhaustion stops the search at the first
+            // inconclusive theory call, without learning a false conflict.
+            ARIADNE_TESTING_EXPECT_EQUAL(solve_result.statistics().theory_checks, 1u);
             ARIADNE_TESTING_EXPECT_EQUAL(solve_result.statistics().boxes_processed, 0u);
-            ARIADNE_TESTING_PROVE(solve_result.statistics().box_budget_exhaustions >= 1u);
+            ARIADNE_TESTING_EXPECT_EQUAL(solve_result.statistics().box_budget_exhaustions, 1u);
+            ARIADNE_TESTING_EXPECT_EQUAL(solve_result.statistics().boolean_decisions, 0u);
+            ARIADNE_TESTING_EXPECT_EQUAL(solve_result.statistics().theory_conflicts, 0u);
+            ARIADNE_TESTING_EXPECT_EQUAL(solve_result.statistics().theory_learned_clauses, 0u);
         }
 
         {

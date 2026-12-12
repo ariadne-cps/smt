@@ -1635,12 +1635,25 @@ SmtResult SmtSolver::solve_parallel(
         return SmtResult::epsilon_sat(singleton_box(domain.midpoint()));
     }
 
+    const auto compile_start = std::chrono::steady_clock::now();
     CompiledTheoryLiterals compiled = this->_compile_theory_literals(space, literals);
+    const double compile_seconds = elapsed_seconds(compile_start);
     if (compiled.empty()) {
-        return SmtResult::epsilon_sat(singleton_box(domain.midpoint()));
+        SmtSearchStatistics statistics;
+        statistics.theory_compile_seconds = compile_seconds;
+        return SmtResult::epsilon_sat(singleton_box(domain.midpoint()), statistics);
     }
-    return this->_solve_parallel_conjunction(
+    SmtResult result = this->_solve_parallel_conjunction(
         domain, ConjunctionReference(compiled));
+    SmtSearchStatistics statistics = result.statistics();
+    statistics.theory_compile_seconds += compile_seconds;
+    if (result.is_unsat()) {
+        return SmtResult::unsat(statistics);
+    }
+    if (result.is_epsilon_sat()) {
+        return SmtResult::epsilon_sat(result.witness(), statistics);
+    }
+    return SmtResult::unknown(result.unknown_reason(), statistics);
 }
 
 namespace SmtSolverTestSupport {
@@ -1812,6 +1825,12 @@ Void accumulate_statistics(SmtSearchStatistics& target, const SmtSearchStatistic
     target.preclassification_seconds += source.preclassification_seconds;
     target.candidate_witness_searches += source.candidate_witness_searches;
     target.candidate_witness_successes += source.candidate_witness_successes;
+    target.theory_compile_seconds += source.theory_compile_seconds;
+    target.reduction_seconds += source.reduction_seconds;
+    target.epsilon_check_seconds += source.epsilon_check_seconds;
+    target.witness_probe_seconds += source.witness_probe_seconds;
+    target.split_seconds += source.split_seconds;
+    target.candidate_search_seconds += source.candidate_search_seconds;
     target.boolean_decisions += source.boolean_decisions;
     target.boolean_propagations += source.boolean_propagations;
     target.boolean_reasoned_propagations += source.boolean_reasoned_propagations;
@@ -2325,6 +2344,10 @@ Void accumulate_box_processing_statistics(
 
 namespace {
 
+// Private control-flow signal: global numerical resources are exhausted.
+// Never pass it to CDCL as a conflict or rejected model.
+struct SmtTheoryBudgetExhausted {};
+
 class SmtCdclSearch : private CdclSolver,
                       private CdclTheory {
   public:
@@ -2345,16 +2368,22 @@ class SmtCdclSearch : private CdclSolver,
         if (_domain.is_empty()) {
             return SmtResult::unsat(_statistics);
         }
-        const CdclSolveStatus status = CdclSolver::solve(
-            this, [this](const CdclAssignment&) {
-                _certified_witness = this->_check_theory_assignment();
-                if (_certified_witness.has_value()) {
-                    return CdclCompletionStatus::CERTIFIED;
-                }
-                return _theory_unknown_reason == SmtUnknownReason::NONE
-                         ? CdclCompletionStatus::REJECTED
-                         : CdclCompletionStatus::UNKNOWN;
-            });
+        CdclSolveStatus status = CdclSolveStatus::UNKNOWN;
+        try {
+            status = CdclSolver::solve(
+                this, [this](const CdclAssignment&) {
+                    _certified_witness = this->_check_theory_assignment();
+                    if (_certified_witness.has_value()) {
+                        return CdclCompletionStatus::CERTIFIED;
+                    }
+                    return _theory_unknown_reason == SmtUnknownReason::NONE
+                             ? CdclCompletionStatus::REJECTED
+                             : CdclCompletionStatus::UNKNOWN;
+                });
+        } catch (const SmtTheoryBudgetExhausted&) {
+            this->_merge_cdcl_statistics();
+            return SmtResult::unknown(_theory_unknown_reason, _statistics);
+        }
         this->_merge_cdcl_statistics();
         if (status == CdclSolveStatus::SAT) {
             return SmtResult::epsilon_sat(*_certified_witness, _statistics);
@@ -2451,7 +2480,7 @@ class SmtCdclSearch : private CdclSolver,
         std::vector<SmtTheoryAlternatives> alternatives =
             this->_theory_alternatives_for_nogood(clause);
         List<SmtTheoryPrimitiveLiteral> literals;
-        return this->_theory_alternatives_consistent(alternatives, 0u, literals);
+        return this->_theory_alternatives_consistent(alternatives, 0u, literals, true);
     }
 
     std::vector<BooleanLiteral> _minimize_theory_nogood(std::vector<BooleanLiteral> clause) {
@@ -2476,7 +2505,8 @@ class SmtCdclSearch : private CdclSolver,
         SizeType checks = 0u;
         SizeType i = 0u;
         while (i < clause.size()) {
-            if (checks >= budget) {
+            if (checks >= budget ||
+                _statistics.boxes_processed >= _solver.configuration().box_processing_limit()) {
                 ++_statistics.theory_minimization_budget_exhaustions;
                 break;
             }
@@ -2573,16 +2603,30 @@ class SmtCdclSearch : private CdclSolver,
                  : theory_solver.solve(_space, _domain, literals);
     }
 
+    void _stop_on_theory_budget_exhaustion(const SmtResult& result) const {
+        if (result.is_unknown() &&
+            (result.unknown_reason() == SmtUnknownReason::RESOURCE_EXHAUSTED ||
+             result.unknown_reason() == SmtUnknownReason::MIXED)) {
+            throw SmtTheoryBudgetExhausted{};
+        }
+    }
+
     Bool _theory_alternatives_consistent(
         const std::vector<SmtTheoryAlternatives>& alternatives,
         SizeType atom,
-        List<SmtTheoryPrimitiveLiteral>& literals) {
+        List<SmtTheoryPrimitiveLiteral>& literals,
+        bool minimizing = false) {
         if (atom == alternatives.size()) {
             SmtResult result = this->_solve_theory_literals(literals);
             SmtSolverTestSupport::accumulate_statistics(_statistics, result.statistics());
             auto interpretation = SmtSolverTestSupport::interpret_theory_result(result);
             _theory_unknown_reason = SmtSolverTestSupport::combine_unknown_reasons(
                 _theory_unknown_reason, interpretation.unknown_reason);
+            // Minimization is optional: keep the previously proven conflict
+            // if a smaller explanation cannot be certified within the budget.
+            if (not minimizing) {
+                this->_stop_on_theory_budget_exhaustion(result);
+            }
             return interpretation.consistent;
         }
 
@@ -2593,7 +2637,7 @@ class SmtCdclSearch : private CdclSolver,
             }
 
             Bool consistent = this->_theory_alternatives_consistent(
-                alternatives, atom + 1u, literals);
+                alternatives, atom + 1u, literals, minimizing);
             literals.erase(
                 literals.begin() + static_cast<std::ptrdiff_t>(old_size),
                 literals.end());
@@ -2639,6 +2683,7 @@ class SmtCdclSearch : private CdclSolver,
             auto interpretation = SmtSolverTestSupport::interpret_theory_result(result);
             _theory_unknown_reason = SmtSolverTestSupport::combine_unknown_reasons(
                 _theory_unknown_reason, interpretation.unknown_reason);
+            this->_stop_on_theory_budget_exhaustion(result);
             return interpretation.witness;
         }
 

@@ -5124,3 +5124,37 @@ compilation and individual validated contractor calls may still be
 expensive. Start with one box before increasing budgets. No dependencies
 or production solver changes; the earlier CDCL finite-grid experiment
 is not a continuous-real certification benchmark.
+
+### 2026-12-12 - Barr3 one-box calibration and global budget termination
+
+At one processed box, all 18 measured results were UNKNOWN(RESOURCE_EXHAUSTED).
+Direct/Boolean medians: unsafe 345.014/6754.063 ms, Lie
+2418.874/2388.319 ms, witness 49.879/299.030 ms. Boolean theory checks
+147/1/5 respectively; decisions 74/0/2. This was bounded-work timing,
+not time to certification. The direct witness first tried an impossible
+alternative and used its only box. It needs a larger budget.
+Source audit identified missing aggregation of six phase times
+(theory compilation, reduction, epsilon check, witness probe, split,
+candidate search); parallel primitive solving also omitted compilation
+timing. Restore all six sums and parallel compilation measurement.
+The sums are accumulated elapsed phase times, not necessarily wall time
+under parallel execution.
+
+The Boolean adapter previously kept exploring after a theory call actually
+reported exhaustion of the global box budget, compiling further conjunctions
+with zero remaining boxes. Terminate via an internal control-flow signal
+after recording RESOURCE_EXHAUSTED or MIXED from a required theory search,
+merge CDCL counters and return UNKNOWN with the accumulated reason.
+No conflict or rejection is synthesized. This intentionally changes
+finite-budget search behavior: it may forgo later zero-cost proofs after
+an actual budget exhaustion, but does not stop merely because a configured
+limit is zero; initial Boolean contradictions and simplified/empty
+conjunctions remain eligible for zero-box certification. Optional
+nogood minimization is not interrupted by the signal; skip further
+minimization checks at the global limit and retain the known sound
+explanation. The existing zero-budget partial-check regression is
+strengthened to require one theory check, zero decisions/conflicts/
+theory clauses, and one exhaustion rather than requiring repeated calls.
+Add deterministic assertions for the six restored aggregate phase times.
+No dependency or CDCL changes. Re-run one-box calibration and then the
+witness with a larger box budget before broader parallel experiments.
