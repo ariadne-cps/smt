@@ -52,8 +52,9 @@ int main(int argc, const char* argv[]) {
         Bench::Parameter<unsigned> minimization("minimize", "Theory nogood minimization budget per conflict", {0u});
         Bench::Parameter<unsigned> parallel("parallel", "1=parallel numerical search; 0=sequential", {0u});
         Bench::Parameter<unsigned> samples("samples", "Measured repetitions", {1u});
+        Bench::Parameter<unsigned> cache("cache", "1=reuse compiled signed atoms in Boolean mode", {0u});
         Bench::Matrix matrix;
-        matrix.add(mode).add(query).add(boxes).add(minimization).add(parallel).add(samples);
+        matrix.add(mode).add(query).add(boxes).add(minimization).add(parallel).add(samples).add(cache);
         Bench::CommandLine cli;
         ThreadManager::instance();
         cli.add(threading_command_line_contribution());
@@ -102,12 +103,12 @@ int main(int argc, const char* argv[]) {
         Bench::Runner runner(cli, matrix.combinations());
         Bench::Report report("Barr3 matched-domain disjunction comparison (nanoseconds)", cli.summary_fields());
         report.set_parameter_header(matrix.header());
-        report.set_dimension_columns({{"Mode"}, {"Query"}, {"Boxes"}, {"Minimize"}, {"Parallel"}, {"Samples"}, {"UNSAT"}, {"EPSILON_SAT"}, {"UNKNOWN"}});
+        report.set_dimension_columns({{"Mode"}, {"Query"}, {"Boxes"}, {"Minimize"}, {"Parallel"}, {"Samples"}, {"Cache"}, {"UNSAT"}, {"EPSILON_SAT"}, {"UNKNOWN"}});
         report.set_table_options(Bench::TableOptions::ruled());
-        Bench::Table work({{"Mode"}, {"Query"}, {"Boxes"}, {"Minimize"}, {"Parallel"}, {"Samples"},
+        Bench::Table work({{"Mode"}, {"Query"}, {"Boxes"}, {"Minimize"}, {"Parallel"}, {"Samples"}, {"Cache"},
                            {"Processed"}, {"Pruned"}, {"Split"}, {"Theory checks"}, {"Theory conflicts"},
                            {"Min checks"}, {"Theory learned"}, {"Decisions"}, {"Boolean conflicts"},
-                           {"Compile (s)"}, {"Reduce (s)"}, {"Epsilon (s)"}}, Bench::TableOptions::ruled());
+                           {"Cache hits"}, {"Cache misses"}, {"Compile (s)"}, {"Reduce (s)"}, {"Epsilon (s)"}}, Bench::TableOptions::ruled());
 
         matrix.for_each([&](const Bench::Configuration& configuration) {
             const auto& m = configuration.value(mode);
@@ -116,9 +117,10 @@ int main(int argc, const char* argv[]) {
             const unsigned min_budget = configuration.value(minimization);
             const unsigned par = configuration.value(parallel);
             const unsigned n = configuration.value(samples);
+            const unsigned reuse = configuration.value(cache);
             if ((m != "direct" && m != "boolean") ||
                 (q != "unsafe" && q != "lie" && q != "witness") ||
-                budget == 0u || par > 1u || n == 0u) {
+                budget == 0u || par > 1u || n == 0u || reuse > 1u) {
                 throw std::invalid_argument("Invalid Barr3 Boolean benchmark configuration");
             }
             const auto& domain = q == "witness" ? origin : full_domain;
@@ -126,9 +128,10 @@ int main(int argc, const char* argv[]) {
             const auto& branches = q == "unsafe" ? unsafe_branches : (q == "lie" ? lie_branches : witness_branches);
             const SmtSolver solver(SmtSolverConfiguration(0.00001_pr, min_budget,
                 std::numeric_limits<SizeType>::max(), budget,
-                false, false, false, true, true, true));
+                false, false, false, true, true, true,
+                false, false, false, false, false, reuse != 0u));
             std::optional<SmtResult> result;
-            std::array<Bench::Samples, 12u> measures;
+            std::array<Bench::Samples, 14u> measures;
             unsigned round = 0u, unsat_count = 0u, sat_count = 0u, unknown_count = 0u;
             runner.configuration_started(configuration);
             const auto durations = runner.run(configuration.label(), n,
@@ -159,12 +162,14 @@ int main(int argc, const char* argv[]) {
                     sat_count += result->is_epsilon_sat() ? 1u : 0u;
                     unknown_count += result->is_unknown() ? 1u : 0u;
                     const auto& st = result->statistics();
-                    const std::array<double, 12u> values{
+                    const std::array<double, 14u> values{
                         static_cast<double>(st.boxes_processed), static_cast<double>(st.boxes_pruned),
                         static_cast<double>(st.boxes_split), static_cast<double>(st.theory_checks),
                         static_cast<double>(st.theory_conflicts), static_cast<double>(st.theory_minimization_checks),
                         static_cast<double>(st.theory_learned_clauses), static_cast<double>(st.boolean_decisions),
-                        static_cast<double>(st.boolean_conflicts), st.theory_compile_seconds,
+                        static_cast<double>(st.boolean_conflicts),
+                        static_cast<double>(st.theory_compilation_cache_hits),
+                        static_cast<double>(st.theory_compilation_cache_misses), st.theory_compile_seconds,
                         st.reduction_seconds, st.epsilon_check_seconds};
                     for (SizeType i = 0u; i < values.size(); ++i) {
                         measures[i].add(values[i]);
@@ -175,7 +180,7 @@ int main(int argc, const char* argv[]) {
                     }
                 });
             std::vector<std::string> dimensions{m, q, std::to_string(budget), std::to_string(min_budget),
-                                               std::to_string(par), std::to_string(n)};
+                                               std::to_string(par), std::to_string(n), std::to_string(reuse)};
             auto timing_row = dimensions;
             timing_row.push_back(std::to_string(unsat_count));
             timing_row.push_back(std::to_string(sat_count));

@@ -5171,3 +5171,39 @@ regression, and the original Barr3 benchmark's epsilon and region bounds.
 Keep _x for exactly representable dyadic constants. This preserves the
 intended double-precision inputs used in the macOS measurements; no change
 to the tested formulas, expected statuses, budgets or solver semantics.
+
+### 2026-12-12 - Invocation-local compiled signed-atom cache
+
+Post-budget-fix Barr3 one-box Boolean unsafe median 263.194 ms versus
+6754.063 ms before, checks 2 versus 147, decisions 1 versus 74. Lie
+2429.412 ms, witness 170.295 ms, all UNKNOWN at one box.
+Witness at budgets 4/16 certified all 12 measured runs: direct
+166.894/167.232 ms, Boolean 252.877/249.968 ms, two processed boxes
+in all cases. At budget 16 Boolean compilation/reduction/epsilon check
+90/122/34 ms versus direct 85/61/17 ms. This motivates separate compilation
+reuse and later witness reuse experiments.
+
+Add opt-in theory_compilation_cache_enabled (default false). Each
+SmtCdclSearch owns lazy normalized alternatives indexed by atom identity
+and polarity, including both disequality alternatives. Both modes reuse
+normalization; the uncached mode still compiles the entire selected
+conjunction at every numerical call. With caching enabled, compile each
+selected alternative at its first numerical use only; the fixed encoding,
+space and configuration make this key sufficient. The alternative owns
+its prepared function, derivative handles, strictness and immutable
+shared_ptr<const ValidatedProcedure> (verified in the pinned constraint
+solver). Copy the compiled constraints into a fresh conjunction for
+search; numerical contractors, boxes and scratch state are not cached.
+The cache is never shared between separate solve calls or populated
+concurrently; existing parallel numeric work joins before the next check.
+Preserve conjunction order, zero-expression elimination, epsilon,
+remaining global budget, conflict minimization, and UNKNOWN handling.
+No cached verdicts, witnesses or contracted domains. No dependency
+updates. Compilation time is charged at actual misses, with hit/miss
+counts per selected signed alternative (not per DAG node). Normalization
+and assembly remain included in wall time, not compilation time.
+Barr3 benchmark --cache 0,1 allows paired comparison in Boolean mode;
+direct mode ignores the flag. Keep the default off until results and
+regressions justify enabling. Tests compare status, independently verify
+witnesses, require hits and identical box/check counts, check cache
+lifetime, opposite polarity/disequality, and zero-budget UNKNOWN.

@@ -29,6 +29,7 @@
 #include "smt/smt_solver.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -540,7 +541,8 @@ SmtSolverConfiguration::SmtSolverConfiguration(
     Bool upper_child_first,
     Bool interval_newton_reduction_enabled,
     Bool preclassification_enabled,
-    Bool adaptive_preclassification_enabled)
+    Bool adaptive_preclassification_enabled,
+    Bool theory_compilation_cache_enabled)
     : _epsilon(epsilon),
       _theory_minimization_budget(theory_minimization_budget),
       _learned_clause_limit(learned_clause_limit),
@@ -555,7 +557,8 @@ SmtSolverConfiguration::SmtSolverConfiguration(
       _hull_reduction_enabled(hull_reduction_enabled),
       _interval_newton_reduction_enabled(interval_newton_reduction_enabled),
       _preclassification_enabled(preclassification_enabled),
-      _adaptive_preclassification_enabled(adaptive_preclassification_enabled) {
+      _adaptive_preclassification_enabled(adaptive_preclassification_enabled),
+      _theory_compilation_cache_enabled(theory_compilation_cache_enabled) {
     ARIADNE_PRECONDITION(epsilon > ExactDouble(0));
     ARIADNE_PRECONDITION(
         not adaptive_preclassification_enabled || preclassification_enabled);
@@ -1848,6 +1851,8 @@ Void accumulate_statistics(SmtSearchStatistics& target, const SmtSearchStatistic
     target.learned_clause_propagations += source.learned_clause_propagations;
     target.nonchronological_backjumps += source.nonchronological_backjumps;
     target.theory_checks += source.theory_checks;
+    target.theory_compilation_cache_hits += source.theory_compilation_cache_hits;
+    target.theory_compilation_cache_misses += source.theory_compilation_cache_misses;
     target.theory_conflicts += source.theory_conflicts;
     target.theory_learned_clauses += source.theory_learned_clauses;
     target.theory_learned_clause_literals += source.theory_learned_clause_literals;
@@ -2347,6 +2352,7 @@ namespace {
 // Private control-flow signal: global numerical resources are exhausted.
 // Never pass it to CDCL as a conflict or rejected model.
 struct SmtTheoryBudgetExhausted {};
+} // namespace
 
 class SmtCdclSearch : private CdclSolver,
                       private CdclTheory {
@@ -2362,7 +2368,8 @@ class SmtCdclSearch : private CdclSolver,
           _space(space),
           _domain(domain),
           _encoding(encoding),
-          _parallel(parallel) {}
+          _parallel(parallel),
+          _atom_cache(encoding.atom_count()) {}
 
     SmtResult solve() {
         if (_domain.is_empty()) {
@@ -2451,9 +2458,35 @@ class SmtCdclSearch : private CdclSolver,
         return clause;
     }
 
-    std::vector<SmtTheoryAlternatives> _theory_alternatives_for_nogood(
-        const std::vector<BooleanLiteral>& clause) const {
-        std::vector<SmtTheoryAlternatives> alternatives;
+    // Each signed atom owns normalized alternatives at stable addresses.
+    // Compile an alternative only when it is selected for numerical search.
+    using Compiled = SmtSolver::CompiledTheoryLiterals;
+    struct CachedAlternative {
+        SmtTheoryAlternative primitives;
+        std::optional<Compiled> compiled;
+    };
+    using CachedAlternatives = std::vector<CachedAlternative>;
+    using SelectedAlternatives = std::vector<CachedAlternative*>;
+    using TheoryAlternatives = std::vector<CachedAlternatives*>;
+
+    CachedAlternatives& _alternatives(SizeType atom, bool positive) {
+        auto& entry = _atom_cache.at(atom)[positive ? 1u : 0u];
+        if (not entry) {
+            SmtTheoryLiteral literal = make_smt_theory_literal(_encoding.atom(atom));
+            if (not positive) {
+                literal = literal.negated();
+            }
+            entry.emplace();
+            for (auto& alternative: normalize_smt_theory_literal(literal)) {
+                entry->push_back({std::move(alternative), std::nullopt});
+            }
+        }
+        return *entry;
+    }
+
+    TheoryAlternatives _theory_alternatives_for_nogood(
+        const std::vector<BooleanLiteral>& clause) {
+        TheoryAlternatives alternatives;
         alternatives.reserve(clause.size());
 
         for (BooleanLiteral nogood_literal: clause) {
@@ -2464,12 +2497,7 @@ class SmtCdclSearch : private CdclSolver,
                 ++atom_index;
             }
 
-            SmtTheoryLiteral literal = make_smt_theory_literal(_encoding.atom(atom_index));
-            Bool assignment_value = not nogood_literal.positive();
-            if (not assignment_value) {
-                literal = literal.negated();
-            }
-            alternatives.push_back(normalize_smt_theory_literal(literal));
+            alternatives.push_back(&this->_alternatives(atom_index, not nogood_literal.positive()));
         }
 
         return alternatives;
@@ -2477,9 +2505,8 @@ class SmtCdclSearch : private CdclSolver,
 
     Bool _nogood_theory_consistent(const std::vector<BooleanLiteral>& clause) {
         ++_statistics.theory_minimization_checks;
-        std::vector<SmtTheoryAlternatives> alternatives =
-            this->_theory_alternatives_for_nogood(clause);
-        List<SmtTheoryPrimitiveLiteral> literals;
+        auto alternatives = this->_theory_alternatives_for_nogood(clause);
+        SelectedAlternatives literals;
         return this->_theory_alternatives_consistent(alternatives, 0u, literals, true);
     }
 
@@ -2537,7 +2564,7 @@ class SmtCdclSearch : private CdclSolver,
                         [](const std::optional<Bool>& value) { return value.has_value(); })) {
             return CdclTheoryFeedback::consistent();
         }
-        std::vector<SmtTheoryAlternatives> alternatives;
+        TheoryAlternatives alternatives;
         alternatives.reserve(_encoding.atom_count());
 
         for (SizeType i = 0; i != _encoding.atom_count(); ++i) {
@@ -2545,12 +2572,7 @@ class SmtCdclSearch : private CdclSolver,
             if (not assignment[variable].has_value()) {
                 continue;
             }
-
-            SmtTheoryLiteral literal = make_smt_theory_literal(_encoding.atom(i));
-            if (not *assignment[variable]) {
-                literal = literal.negated();
-            }
-            alternatives.push_back(normalize_smt_theory_literal(literal));
+            alternatives.push_back(&this->_alternatives(i, *assignment[variable]));
         }
 
         if (alternatives.empty()) {
@@ -2558,7 +2580,7 @@ class SmtCdclSearch : private CdclSolver,
         }
 
         ++_statistics.theory_checks;
-        List<SmtTheoryPrimitiveLiteral> literals;
+        SelectedAlternatives literals;
         Bool consistent = this->_theory_alternatives_consistent(alternatives, 0u, literals);
         if (not consistent) {
             // _theory_alternatives_consistent only reports false for a
@@ -2578,7 +2600,7 @@ class SmtCdclSearch : private CdclSolver,
                  : CdclTheoryFeedback::unknown();
     }
 
-    SmtResult _solve_theory_literals(const List<SmtTheoryPrimitiveLiteral>& literals) {
+    SmtResult _solve_theory_literals(const SelectedAlternatives& selected) {
         const SizeType limit = _solver.configuration().box_processing_limit();
         const SizeType processed = _statistics.boxes_processed;
         const SizeType remaining = limit - std::min(processed, limit);
@@ -2598,9 +2620,43 @@ class SmtCdclSearch : private CdclSolver,
             _solver.configuration().interval_newton_reduction_enabled(),
             _solver.configuration().preclassification_enabled(),
             _solver.configuration().adaptive_preclassification_enabled()));
+        if (not _solver.configuration().theory_compilation_cache_enabled()) {
+            List<SmtTheoryPrimitiveLiteral> literals;
+            for (const auto* alternative: selected) {
+                for (const auto& primitive: alternative->primitives) {
+                    literals.append(primitive);
+                }
+            }
+            return _parallel
+                     ? theory_solver.solve_parallel(_space, _domain, literals)
+                     : theory_solver.solve(_space, _domain, literals);
+        }
+
+        ARIADNE_PRECONDITION(not _parallel || not _solver.configuration().adaptive_preclassification_enabled());
+        Compiled compiled;
+        for (auto* alternative: selected) {
+            if (not alternative->compiled) {
+                const auto start = std::chrono::steady_clock::now();
+                List<SmtTheoryPrimitiveLiteral> primitives;
+                for (const auto& primitive: alternative->primitives) {
+                    primitives.append(primitive);
+                }
+                alternative->compiled.emplace(_solver._compile_theory_literals(_space, primitives));
+                _statistics.theory_compile_seconds += elapsed_seconds(start);
+                ++_statistics.theory_compilation_cache_misses;
+            } else {
+                ++_statistics.theory_compilation_cache_hits;
+            }
+            compiled.insert(compiled.end(), alternative->compiled->begin(), alternative->compiled->end());
+        }
+        if (compiled.empty()) {
+            return SmtResult::epsilon_sat(singleton_box(_domain.midpoint()));
+        }
+        // Each search owns its boxes, contractors and scratch state.
+        const SmtSolver::ConjunctionReference conjunction(compiled);
         return _parallel
-                 ? theory_solver.solve_parallel(_space, _domain, literals)
-                 : theory_solver.solve(_space, _domain, literals);
+                 ? theory_solver._solve_parallel_conjunction(_domain, conjunction)
+                 : theory_solver._solve_sequential_conjunction(_domain, conjunction);
     }
 
     void _stop_on_theory_budget_exhaustion(const SmtResult& result) const {
@@ -2612,9 +2668,9 @@ class SmtCdclSearch : private CdclSolver,
     }
 
     Bool _theory_alternatives_consistent(
-        const std::vector<SmtTheoryAlternatives>& alternatives,
+        const TheoryAlternatives& alternatives,
         SizeType atom,
-        List<SmtTheoryPrimitiveLiteral>& literals,
+        SelectedAlternatives& literals,
         bool minimizing = false) {
         if (atom == alternatives.size()) {
             SmtResult result = this->_solve_theory_literals(literals);
@@ -2630,17 +2686,11 @@ class SmtCdclSearch : private CdclSolver,
             return interpretation.consistent;
         }
 
-        for (const auto& alternative: alternatives[atom]) {
-            SizeType old_size = literals.size();
-            for (const auto& primitive: alternative) {
-                literals.append(primitive);
-            }
-
+        for (auto& alternative: *alternatives[atom]) {
+            literals.push_back(&alternative);
             Bool consistent = this->_theory_alternatives_consistent(
                 alternatives, atom + 1u, literals, minimizing);
-            literals.erase(
-                literals.begin() + static_cast<std::ptrdiff_t>(old_size),
-                literals.end());
+            literals.pop_back();
 
             if (consistent) {
                 return true;
@@ -2655,28 +2705,22 @@ class SmtCdclSearch : private CdclSolver,
         }
 
         ++_statistics.theory_checks;
-
-        std::vector<SmtTheoryAlternatives> alternatives;
+        TheoryAlternatives alternatives;
         alternatives.reserve(_encoding.atom_count());
 
-        for (SizeType i = 0; i != _encoding.atom_count(); ++i) {
+        for (SizeType i = 0u; i != _encoding.atom_count(); ++i) {
             SizeType variable = _encoding.atom_variable(i);
-
-            SmtTheoryLiteral literal = make_smt_theory_literal(_encoding.atom(i));
-            if (_assignment[variable].value == 0) {
-                literal = literal.negated();
-            }
-            alternatives.push_back(normalize_smt_theory_literal(literal));
+            alternatives.push_back(&this->_alternatives(i, _assignment[variable].value != 0));
         }
 
-        List<SmtTheoryPrimitiveLiteral> literals;
+        SelectedAlternatives literals;
         return this->_search_theory_alternatives(alternatives, 0u, literals);
     }
 
     std::optional<UpperBoxType> _search_theory_alternatives(
-        const std::vector<SmtTheoryAlternatives>& alternatives,
+        const TheoryAlternatives& alternatives,
         SizeType atom,
-        List<SmtTheoryPrimitiveLiteral>& literals) {
+        SelectedAlternatives& literals) {
         if (atom == alternatives.size()) {
             SmtResult result = this->_solve_theory_literals(literals);
             SmtSolverTestSupport::accumulate_statistics(_statistics, result.statistics());
@@ -2687,19 +2731,13 @@ class SmtCdclSearch : private CdclSolver,
             return interpretation.witness;
         }
 
-        for (const auto& alternative: alternatives[atom]) {
-            SizeType old_size = literals.size();
-            for (const auto& primitive: alternative) {
-                literals.append(primitive);
-            }
-
-            if (auto witness = this->_search_theory_alternatives(
-                    alternatives, atom + 1u, literals);
-                witness.has_value()) {
-                literals.erase(literals.begin() + static_cast<std::ptrdiff_t>(old_size), literals.end());
+        for (auto& alternative: *alternatives[atom]) {
+            literals.push_back(&alternative);
+            auto witness = this->_search_theory_alternatives(alternatives, atom + 1u, literals);
+            literals.pop_back();
+            if (witness.has_value()) {
                 return witness;
             }
-            literals.erase(literals.begin() + static_cast<std::ptrdiff_t>(old_size), literals.end());
         }
         return std::nullopt;
     }
@@ -2712,8 +2750,8 @@ class SmtCdclSearch : private CdclSolver,
     std::optional<UpperBoxType> _certified_witness;
     SmtUnknownReason _theory_unknown_reason = SmtUnknownReason::NONE;
     SmtSearchStatistics _statistics;
+    std::vector<std::array<std::optional<CachedAlternatives>, 2u>> _atom_cache;
 };
-} // namespace
 
 SmtResult SmtSolver::solve(const RealSpace& space,
                            const ExactBoxType& domain,

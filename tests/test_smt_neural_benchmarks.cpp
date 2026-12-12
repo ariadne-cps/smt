@@ -80,6 +80,51 @@ class TestSmtNeuralBenchmarks : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_EQUAL(limited.unknown_reason(), SmtUnknownReason::RESOURCE_EXHAUSTED);
     }
 
+    Void test_signed_atom_cache() {
+        using namespace Ariadne::SmtBenchmark;
+        RealVariable x("cache_x");
+        RealExpression ex = x;
+        RealSpace space({x});
+        const ExactBoxType domain({ExactIntervalType(0, 0)});
+        const ContinuousPredicate output = tanh(ex) >= -0.5_x;
+        const ContinuousPredicate left = ex < -1;
+        const ContinuousPredicate inside = ex >= 0;
+        const Disjunction branches{Branch({primitive(output), primitive(left)}),
+                                   Branch({primitive(output), primitive(inside)})};
+        const auto config = [](SizeType budget, bool cache) {
+            return SmtSolverConfiguration(0.00001_pr, 0u,
+                std::numeric_limits<SizeType>::max(), budget,
+                false, false, false, true, true, true,
+                false, false, false, false, false, cache);
+        };
+        const SmtSolver uncached(config(16u, false));
+        const SmtSolver cached(config(16u, true));
+        const auto formula = output && (left || inside);
+        const auto reference = uncached.solve(space, domain, formula);
+        const auto result = cached.solve(space, domain, formula);
+        ARIADNE_TESTING_PROVE(reference.is_epsilon_sat());
+        ARIADNE_TESTING_PROVE(result.is_epsilon_sat());
+        ARIADNE_TESTING_PROVE(witness_satisfies_disjunction(cached, space, branches, result.witness()));
+        ARIADNE_TESTING_EXPECT_EQUAL(reference.statistics().theory_compilation_cache_hits, 0u);
+        ARIADNE_TESTING_PROVE(result.statistics().theory_compilation_cache_hits > 0u);
+        ARIADNE_TESTING_PROVE(result.statistics().theory_compilation_cache_misses > 0u);
+        ARIADNE_TESTING_EXPECT_EQUAL(result.statistics().boxes_processed, reference.statistics().boxes_processed);
+        ARIADNE_TESTING_EXPECT_EQUAL(result.statistics().theory_checks, reference.statistics().theory_checks);
+        const auto again = cached.solve(space, domain, formula);
+        ARIADNE_TESTING_EXPECT_EQUAL(again.statistics().theory_compilation_cache_misses,
+                                     result.statistics().theory_compilation_cache_misses);
+        const ContinuousPredicate eq = (ex == 1);
+        ARIADNE_TESTING_PROVE(cached.solve(space, domain, output && eq).is_unsat());
+        ARIADNE_TESTING_PROVE(uncached.solve(space, domain, output && eq).is_unsat());
+        ARIADNE_TESTING_PROVE(cached.solve(space, domain, output && !eq).is_epsilon_sat());
+        ARIADNE_TESTING_PROVE(uncached.solve(space, domain, output && !eq).is_epsilon_sat());
+        const SmtSolver limited(config(0u, true));
+        const auto exhausted = limited.solve(space, domain, formula);
+        ARIADNE_TESTING_PROVE(exhausted.is_unknown());
+        ARIADNE_TESTING_EXPECT_EQUAL(exhausted.unknown_reason(), SmtUnknownReason::RESOURCE_EXHAUSTED);
+        ARIADNE_TESTING_EXPECT_EQUAL(exhausted.statistics().boxes_processed, 0u);
+    }
+
     Void test_barr3_full64_smoke() {
         ARIADNE_TESTING_NOTE("=== SMT neural regression: published Barr3 2-64-64-1 ===");
 
@@ -135,5 +180,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_smt_neural_benchmarks");
     ARIADNE_TESTING_ADD_TEST(TestSmtNeuralBenchmarks, test_barr3_full64_smoke);
     ARIADNE_TESTING_ADD_TEST(TestSmtNeuralBenchmarks, test_matched_disjunction);
+    ARIADNE_TESTING_ADD_TEST(TestSmtNeuralBenchmarks, test_signed_atom_cache);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

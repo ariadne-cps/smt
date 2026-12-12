@@ -90,7 +90,8 @@ class SmtSolverConfiguration {
         Bool upper_child_first = false,
         Bool interval_newton_reduction_enabled = false,
         Bool preclassification_enabled = false,
-        Bool adaptive_preclassification_enabled = false);
+        Bool adaptive_preclassification_enabled = false,
+        Bool theory_compilation_cache_enabled = false);
 
     //! \brief The logical epsilon used for weakening constraints.
     ExactDouble epsilon() const { return _epsilon; }
@@ -148,6 +149,9 @@ class SmtSolverConfiguration {
         return _adaptive_preclassification_enabled;
     }
 
+    //! Reuse compiled signed-atom alternatives within one Boolean solve.
+    Bool theory_compilation_cache_enabled() const { return _theory_compilation_cache_enabled; }
+
   private:
     ExactDouble _epsilon;
     SizeType _theory_minimization_budget;
@@ -164,6 +168,7 @@ class SmtSolverConfiguration {
     Bool _interval_newton_reduction_enabled;
     Bool _preclassification_enabled;
     Bool _adaptive_preclassification_enabled;
+    Bool _theory_compilation_cache_enabled;
 };
 
 //! \ingroup Solvers
@@ -248,6 +253,8 @@ struct SmtSearchStatistics {
     SizeType learned_clause_propagations = 0u;
     SizeType nonchronological_backjumps = 0u;
     SizeType theory_checks = 0u;
+    SizeType theory_compilation_cache_hits = 0u;
+    SizeType theory_compilation_cache_misses = 0u;
     SizeType theory_conflicts = 0u;
     SizeType theory_learned_clauses = 0u;
     SizeType theory_learned_clause_literals = 0u;
@@ -614,6 +621,7 @@ class SmtSolver {
 
   private:
     friend struct SmtParallelTask;
+    friend class SmtCdclSearch;
     friend ExactIntervalType SmtSolverTestSupport::original_bounds(
         const SmtSolver&, SmtTheoryPrimitiveRelation);
     friend Bool SmtSolverTestSupport::epsilon_satisfied(
