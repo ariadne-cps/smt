@@ -5251,3 +5251,61 @@ ICP numerical search. Retain the published DPLL(ICP) terminology in the
 completeness discussion and historical references to the former
 `SmtDpllSearch` class. Update diagnostic labels and benchmark comments
 without changing executable behavior or test expectations.
+
+### 2026-12-13 - Barr3 numerical scaling and search geometry
+
+The four-box cache-on paired partial witness reuse campaign (five samples,
+one warmup) yielded unsafe 1030.286/1016.892 ms, Lie 8107.321/8377.963 ms,
+and witness 201.716/126.363 ms (reuse off/on). Only witness attempted
+reuse (one attempt and success, two to one processed boxes, both
+EPSILON_SAT); unsafe and Lie remained UNKNOWN with no attempts.
+
+End-to-end Boolean Barr3, cache and reuse on, minimize=0, three measured
+samples and one warmup, box limits 8/32. All 60 measured results UNKNOWN
+(RESOURCE_EXHAUSTED). The output did not include concurrency; assign
+parallel blocks to requested concurrency 1,2,4,8 in loop order.
+Median seconds (sequential / C1 / C2 / C4 / C8):
+
+| Query | Boxes | Sequential | C1 | C2 | C4 | C8 |
+|---|---:|---:|---:|---:|---:|---:|
+| Unsafe | 8 | 2.067 | 2.336 | 1.702 | 1.874 | 1.780 |
+| Unsafe | 32 | 10.055 | 10.287 | 6.097 | 4.622 | 3.969 |
+| Lie | 8 | 16.553 | 16.444 | 9.654 | 8.125 | 8.362 |
+| Lie | 32 | 60.951 | 66.119 | 30.556 | 19.565 | 13.227 |
+
+At 32 boxes, speedup at C8 is 2.53x unsafe and 4.61x Lie. Pruned boxes
+across the same five modes: unsafe 13/13/12/8/8; Lie 12/11/4/0/0.
+Unsafe has six theory checks, four Boolean decisions and one learned
+theory clause; Lie has one theory check and no Boolean decisions.
+These are bounded-work throughput results, not proof speedups. Different
+box order changes the explored region; pruned count alone cannot measure
+progress. The sequential LIFO and dynamic parallel workload retain their
+existing scheduling policies.
+
+Expose --parallel 0|1 (default 0) in benchmark_smt_barr3_verification,
+retaining positional numerical configuration, per-component tight domains
+and independent box budgets. Reject adaptive-preclassify with parallel
+search, as the numerical parallel API does not support it. Print the
+configured concurrency in both Barr3 benchmarks.
+
+Track depth of each pending numerical box (root 0), sum and maximum of
+processed depths; a rejected input box contributes its relative volume,
+while a split contributes the nonnegative difference between its input
+volume and the sum of child volumes. This includes contraction before
+splitting without counting the descendants twice. Relative measure uses
+root widths, ignoring singleton root dimensions. Ordinary floating-point
+estimates are diagnostic only, not validated volume certificates. No
+contraction credit for terminal UNKNOWN or SAT, no geometric credit for
+unprocessed boxes. Splits share boundaries, not interior volume in the
+usual case; overlapping rounded children can affect the estimate. Across
+CDCL theory checks the sums are per-conjunction contributions, not a
+union of excluded regions of the original SMT formula. The verification
+benchmark reports measured medians of both fractions, their sum, mean
+and maximum depth, and the ratio of median excluded fraction to median
+wall time; existing detailed counters describe the last run. Geometry
+instrumentation does not affect verdicts, box budgets or search order.
+Regression tests cover root rejection, forced split depth, and aggregation.
+
+Roadmap: isolate ICP scaling on the direct Barr3 benchmark; extend CDCL
+portfolio to independent theory instances; integrate it in SMT; extend
+adaptive partitioning; coordinate CDCL and ICP resources dynamically.

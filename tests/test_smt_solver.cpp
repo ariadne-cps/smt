@@ -486,7 +486,22 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
         no_conflict.last_learned_clause_literals = 99u;
         no_conflict.last_learned_current_level_literals = 99u;
         no_conflict.last_backjump_level = 99u;
+        target.box_depth_sum = 3u;
+        target.max_box_depth = 2u;
+        target.numerical_searches = 1u;
+        target.pruned_relative_volume_sum = 0.25;
+        target.split_contraction_relative_volume_sum = 0.125;
+        no_conflict.box_depth_sum = 7u;
+        no_conflict.max_box_depth = 4u;
+        no_conflict.numerical_searches = 2u;
+        no_conflict.pruned_relative_volume_sum = 0.5;
+        no_conflict.split_contraction_relative_volume_sum = 0.25;
         SmtSolverTestSupport::accumulate_statistics(target, no_conflict);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.box_depth_sum, 10u);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.max_box_depth, 4u);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.numerical_searches, 3u);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.pruned_relative_volume_sum, 0.75);
+        ARIADNE_TESTING_EXPECT_EQUAL(target.split_contraction_relative_volume_sum, 0.375);
         ARIADNE_TESTING_EXPECT_EQUAL(target.boxes_processed, 3u);
         ARIADNE_TESTING_EXPECT_EQUAL(target.monotone_reduction_rounds, 4u);
         ARIADNE_TESTING_EXPECT_EQUAL(target.monotone_effective_reductions, 2u);
@@ -4245,6 +4260,49 @@ class TestSmtSolver : public Ariadne::Testing::ContextFixture {
                 ARIADNE_TESTING_PROVE(sequential_result.has_witness() == parallel_result.has_witness());
             }
         };
+
+        // A root rejection has full relative measure and depth zero in either path.
+        {
+            ExactBoxType domain({ExactIntervalType(0, 1)});
+            List<ValidatedConstraint> constraints({ValidatedConstraint(
+                ValidatedNumber(2), x[0], ValidatedNumber(2))});
+            for (Bool parallel: {false, true}) {
+                auto result = parallel ? solver.solve_parallel(domain, constraints)
+                                       : solver.solve(domain, constraints);
+                ARIADNE_TESTING_PROVE(result.is_unsat());
+                const auto& work = result.statistics();
+                ARIADNE_TESTING_EXPECT_EQUAL(work.numerical_searches, 1u);
+                ARIADNE_TESTING_EXPECT_EQUAL(work.boxes_processed, 1u);
+                ARIADNE_TESTING_EXPECT_EQUAL(work.box_depth_sum, 0u);
+                ARIADNE_TESTING_EXPECT_EQUAL(work.max_box_depth, 0u);
+                ARIADNE_TESTING_EXPECT_EQUAL(work.pruned_relative_volume_sum, 1.0);
+                ARIADNE_TESTING_EXPECT_EQUAL(work.split_contraction_relative_volume_sum, 0.0);
+            }
+        }
+
+        // Two processed boxes after a forced root split: one root, one child.
+        {
+            auto xy = ValidatedScalarMultivariateFunction::coordinates(2);
+            SmtSolver split_solver(SmtSolverConfiguration(
+                0.01_pr, std::numeric_limits<SizeType>::max(),
+                std::numeric_limits<SizeType>::max(), 2u, false));
+            ExactBoxType domain({ExactIntervalType(-1, 1),
+                                 ExactIntervalType(-10000, 10000)});
+            List<ValidatedConstraint> constraints({ValidatedConstraint(
+                ValidatedNumber(0.3_pr), sin(10 * xy[0]), ValidatedNumber(0.3_pr))});
+            for (Bool parallel: {false, true}) {
+                auto result = parallel ? split_solver.solve_parallel(domain, constraints)
+                                       : split_solver.solve(domain, constraints);
+                const auto& work = result.statistics();
+                ARIADNE_TESTING_EXPECT_EQUAL(work.boxes_processed, 2u);
+                ARIADNE_TESTING_EXPECT_EQUAL(work.box_depth_sum, 1u);
+                ARIADNE_TESTING_EXPECT_EQUAL(work.max_box_depth, 1u);
+                ARIADNE_TESTING_PROVE(work.pruned_relative_volume_sum >= 0.0);
+                ARIADNE_TESTING_PROVE(work.split_contraction_relative_volume_sum >= 0.0);
+                ARIADNE_TESTING_PROVE(work.pruned_relative_volume_sum +
+                                      work.split_contraction_relative_volume_sum <= 1.000000000001);
+            }
+        }
 
         compare_status(
             "linear epsilon-sat",

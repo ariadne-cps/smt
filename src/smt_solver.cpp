@@ -32,6 +32,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
@@ -68,12 +69,17 @@ inline double elapsed_seconds(
 
 namespace {
 
+struct SmtPendingBox {
+    UpperBoxType box;
+    SizeType depth;
+};
+
 class SequentialSmtWorkQueue {
   public:
-    Void push(UpperBoxType box) { _boxes.push_back(std::move(box)); }
+    Void push(SmtPendingBox box) { _boxes.push_back(std::move(box)); }
 
-    UpperBoxType pop() {
-        UpperBoxType box = std::move(_boxes.back());
+    SmtPendingBox pop() {
+        SmtPendingBox box = std::move(_boxes.back());
         _boxes.pop_back();
         return box;
     }
@@ -81,8 +87,51 @@ class SequentialSmtWorkQueue {
     Bool empty() const { return _boxes.empty(); }
 
   private:
-    std::vector<UpperBoxType> _boxes;
+    std::vector<SmtPendingBox> _boxes;
 };
+
+// Diagnostic only: ordinary floating-point estimate of relative box measure.
+// Ignore singleton root dimensions (measure in the remaining coordinates).
+// Scale endpoints before subtraction to avoid overflow for wide finite domains.
+double relative_box_volume(const UpperBoxType& box, const UpperBoxType& root) {
+    long double fraction = 1.0L;
+    for (SizeType i = 0u; i != root.dimension(); ++i) {
+        const long double lo = root[i].lower_bound().raw().get_d();
+        const long double hi = root[i].upper_bound().raw().get_d();
+        if (hi == lo) {
+            continue;
+        }
+        const long double scale = std::max(std::abs(lo), std::abs(hi));
+        const long double lower = box[i].lower_bound().raw().get_d();
+        const long double upper = box[i].upper_bound().raw().get_d();
+        const long double width = hi - lo;
+        const long double ratio = std::isfinite(width)
+                                    ? (upper - lower) / width
+                                    : (upper / scale - lower / scale) / (hi / scale - lo / scale);
+        fraction *= std::clamp(ratio, 0.0L, 1.0L);
+    }
+    return static_cast<double>(fraction);
+}
+
+void record_box_geometry(
+    SmtSearchStatistics& statistics, SizeType depth, double input_fraction,
+    SmtSolverTestSupport::BoxProcessingStatus status,
+    const std::optional<Pair<UpperBoxType, UpperBoxType>>& children,
+    const UpperBoxType& root) {
+    statistics.box_depth_sum += depth;
+    statistics.max_box_depth = std::max(statistics.max_box_depth, depth);
+    if (status == SmtSolverTestSupport::BoxProcessingStatus::PRUNED) {
+        statistics.pruned_relative_volume_sum += input_fraction;
+    } else if (status == SmtSolverTestSupport::BoxProcessingStatus::SPLIT) {
+        // Descendants cover only the contracted box; charge the removed
+        // portion here, not again when processing descendants.
+        const double child_fraction =
+            relative_box_volume(children->first, root) +
+            relative_box_volume(children->second, root);
+        statistics.split_contraction_relative_volume_sum +=
+            std::max(0.0, input_fraction - child_fraction);
+    }
+}
 
 Bool same_box(const UpperBoxType& first, const UpperBoxType& second) {
     for (SizeType i = 0; i != first.dimension(); ++i) {
@@ -1385,8 +1434,10 @@ SmtResult
         const ExactBoxType& domain,
         const ConjunctionReference& conjunction) const {
     SmtSearchStatistics statistics;
+    statistics.numerical_searches = 1u;
+    const UpperBoxType root(domain);
     SequentialSmtWorkQueue pending;
-    pending.push(UpperBoxType(domain));
+    pending.push({root, 0u});
     SmtUnknownReason unknown_reason = SmtUnknownReason::NONE;
     AdaptivePreclassificationScheduler preclassification_scheduler;
     while (not pending.empty()) {
@@ -1396,17 +1447,20 @@ SmtResult
                 unknown_reason, SmtUnknownReason::RESOURCE_EXHAUSTED);
             break;
         }
-        UpperBoxType current = pending.pop();
+        auto current = pending.pop();
+        const double input_fraction = relative_box_volume(current.box, root);
         ++statistics.boxes_processed;
 
         const Bool adaptive_eligible =
-            _configuration.adaptive_preclassification_enabled() && this->_preclassification_eligible(current, conjunction);
+            _configuration.adaptive_preclassification_enabled() && this->_preclassification_eligible(current.box, conjunction);
         const Bool allow_preclassification =
             not adaptive_eligible || preclassification_scheduler.request();
 
         BoxProcessingResult processing = this->_process_box(
-            std::move(current), conjunction, allow_preclassification);
+            std::move(current.box), conjunction, allow_preclassification);
         this->_accumulate_box_processing_statistics(statistics, processing);
+        record_box_geometry(statistics, current.depth, input_fraction,
+                            processing.status, processing.children, root);
 
         if (adaptive_eligible && allow_preclassification) {
             preclassification_scheduler.observe(
@@ -1430,7 +1484,7 @@ SmtResult
             auto children = SmtSolverTestSupport::sequential_children_to_push(
                 _configuration.upper_child_first(), *processing.children);
             for (auto& child: children) {
-                pending.push(std::move(child));
+                pending.push({std::move(child), current.depth + 1u});
             }
         } else if (processing.status == BoxProcessingStatus::UNKNOWN) {
             unknown_reason = SmtSolverTestSupport::combine_unknown_reasons(
@@ -1510,7 +1564,7 @@ struct ParallelSmtSearchState {
     std::atomic<bool> limit_reached{false};
 };
 
-using ParallelSmtWorkload = DynamicWorkload<UpperBoxType>;
+using ParallelSmtWorkload = DynamicWorkload<SmtPendingBox>;
 
 Bool parallel_stop_condition_impl(
     const std::atomic<bool>& found,
@@ -1536,10 +1590,11 @@ struct SmtParallelTask {
     const SmtSolver& solver;
     const SmtSolver::ConjunctionReference& conjunction;
     std::shared_ptr<ParallelSmtSearchState> state;
+    const UpperBoxType& root;
 
     Void operator()(
         ParallelSmtWorkload::Access& access,
-        const UpperBoxType& box) const {
+        const SmtPendingBox& pending) const {
         {
             std::lock_guard<std::mutex> lock(state->mutex);
             if (parallel_stop_condition_impl(state->found, state->limit_reached)) {
@@ -1555,12 +1610,15 @@ struct SmtParallelTask {
             }
             ++state->statistics.boxes_processed;
         }
-        SmtSolver::BoxProcessingResult processing = solver._process_box(box, conjunction);
+        const double input_fraction = relative_box_volume(pending.box, root);
+        SmtSolver::BoxProcessingResult processing = solver._process_box(pending.box, conjunction);
         {
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 solver._accumulate_box_processing_statistics(
                     state->statistics, processing);
+                record_box_geometry(state->statistics, pending.depth, input_fraction,
+                                    processing.status, processing.children, root);
             }
 
             if (processing.status == SmtSolverTestSupport::BoxProcessingStatus::PRUNED) {
@@ -1574,7 +1632,7 @@ struct SmtParallelTask {
                 auto children = SmtSolverTestSupport::parallel_children_to_append(
                     state->found.load(), *processing.children);
                 for (const auto& child: children) {
-                    access.append(child);
+                    access.append({child, pending.depth + 1u});
                 }
                 return;
             }
@@ -1590,11 +1648,13 @@ SmtResult
         const ExactBoxType& domain,
         const ConjunctionReference& conjunction) const {
     auto state = std::make_shared<ParallelSmtSearchState>();
+    state->statistics.numerical_searches = 1u;
+    const UpperBoxType root(domain);
     ParallelSmtWorkload workload(
         std::bind(&std::this_thread::yield),
-        SmtParallelTask{*this, conjunction, state});
+        SmtParallelTask{*this, conjunction, state, root});
 
-    workload.append(UpperBoxType(domain));
+    workload.append({root, 0u});
     workload.process();
 
     std::lock_guard<std::mutex> lock(state->mutex);
@@ -1762,6 +1822,11 @@ Void accumulate_statistics(SmtSearchStatistics& target, const SmtSearchStatistic
     target.boxes_pruned += source.boxes_pruned;
     target.boxes_split += source.boxes_split;
     target.boxes_unknown += source.boxes_unknown;
+    target.box_depth_sum += source.box_depth_sum;
+    target.max_box_depth = std::max(target.max_box_depth, source.max_box_depth);
+    target.numerical_searches += source.numerical_searches;
+    target.pruned_relative_volume_sum += source.pruned_relative_volume_sum;
+    target.split_contraction_relative_volume_sum += source.split_contraction_relative_volume_sum;
     target.box_budget_exhaustions += source.box_budget_exhaustions;
     target.dp_resolution_exhaustions += source.dp_resolution_exhaustions;
     target.non_splittable_uncertified_boxes += source.non_splittable_uncertified_boxes;

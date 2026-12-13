@@ -101,6 +101,7 @@ int main(int argc, const char* argv[]) {
             Branch({primitive(negative_x), primitive(barrier)}),
             Branch({primitive(near_origin), primitive(barrier)})};
 
+        std::cout << "concurrency=" << ThreadManager::instance().concurrency() << std::endl;
         Bench::Runner runner(cli, matrix.combinations());
         Bench::Report report("Barr3 matched-domain disjunction comparison (nanoseconds)", cli.summary_fields());
         report.set_parameter_header(matrix.header());

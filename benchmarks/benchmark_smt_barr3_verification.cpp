@@ -33,6 +33,7 @@
  * counterexample queries using Ariadne's epsilon-SMT solver.
  ***************************************************************************/
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -335,6 +336,17 @@ Void print_result(const String& name, const SmtResult& result, double seconds) {
         }
     }
 }
+double measured_median(std::vector<double> values, unsigned measured) {
+    if (values.size() < measured)
+        throw std::runtime_error("Missing measured Barr3 geometry samples");
+    values.erase(values.begin(), values.end() - measured);
+    std::sort(values.begin(), values.end());
+    const auto middle = values.size() / 2u;
+    return values.size() % 2u == 0u
+             ? (values[middle - 1u] + values[middle]) / 2.0
+             : values[middle];
+}
+
 SmtResult timed_solve(
     const String& name,
     const SmtSolver& solver,
@@ -343,21 +355,44 @@ SmtResult timed_solve(
     const List<SmtTheoryPrimitiveLiteral>& literals,
     const Bench::Runner& runner,
     Bench::Report& report,
-    unsigned measured) {
+    unsigned measured,
+    Bool parallel) {
     std::cout << "[start] " << name
               << " literals=" << literals.size() << std::endl
               << std::flush;
     std::optional<SmtResult> result;
+    std::vector<double> pruned, contracted, total_excluded, mean_depth, max_depth;
     const Bench::Samples samples = runner.run(
         std::string(name), measured,
         [&] { result.reset(); },
-        [&] { result.emplace(solver.solve(space, domain, literals)); },
+        [&] {
+            result.emplace(parallel ? solver.solve_parallel(space, domain, literals)
+                                    : solver.solve(space, domain, literals));
+        },
         [&] {
             if (not result)
                 throw std::runtime_error("Missing Barr3 verification result");
+            const auto& work = result->statistics();
+            pruned.push_back(work.pruned_relative_volume_sum);
+            contracted.push_back(work.split_contraction_relative_volume_sum);
+            total_excluded.push_back(work.pruned_relative_volume_sum +
+                                     work.split_contraction_relative_volume_sum);
+            mean_depth.push_back(work.boxes_processed == 0u ? 0.0 :
+                static_cast<double>(work.box_depth_sum) / static_cast<double>(work.boxes_processed));
+            max_depth.push_back(static_cast<double>(work.max_box_depth));
         });
     const Bench::Statistics stats = Bench::summarize(samples);
     print_result(name, *result, stats.median / 1e9);
+    const double excluded = measured_median(total_excluded, measured);
+    std::cout << "[geometry-median] " << name
+              << " pruned-fraction=" << measured_median(pruned, measured)
+              << " split-contraction-fraction=" << measured_median(contracted, measured)
+              << " excluded-fraction=" << excluded
+              << " excluded-fraction-per-second="
+              << (stats.median > 0.0 ? excluded / (stats.median / 1e9) : 0.0)
+              << " mean-depth=" << measured_median(mean_depth, measured)
+              << " max-depth=" << measured_median(max_depth, measured)
+              << std::endl;
     report.add_row({std::string(name), std::to_string(literals.size())}, stats);
     return std::move(*result);
 }
@@ -371,6 +406,7 @@ Int main(Int argc, const char* argv[]) {
         while (positional_end < argc && argv[positional_end][0] != '-')
             ++positional_end;
         unsigned measured = 1u;
+        Bool parallel = false;
         Bench::CommandLine cli;
         ThreadManager::instance();
         cli.add(threading_command_line_contribution());
@@ -381,7 +417,14 @@ Int main(Int argc, const char* argv[]) {
                                                                                                 if (parsed == 0u)
                                                                                                     throw std::invalid_argument("samples must be positive");
                                                                                                 return [&measured, parsed] { measured = parsed; };
-                                                                                            })}));
+                                                                                            }),
+            make_valued_argument_parser("", "parallel",
+                "Use parallel numerical search (0 or 1; default: 0)",
+                [&parallel](const String& value) -> VoidFunction {
+                    if (value != "0" && value != "1")
+                        throw std::invalid_argument("parallel must be 0 or 1");
+                    return [&parallel, value] { parallel = value == "1"; };
+                })}));
         std::vector<const char*> cli_args{argv[0]};
         for (Int i = positional_end; i < argc; ++i)
             cli_args.push_back(argv[i]);
@@ -396,8 +439,9 @@ Int main(Int argc, const char* argv[]) {
         });
         report.set_table_options(Bench::TableOptions::ruled());
         report.set_parameter_header(
-            "One sample times solver.solve(); network construction and "
-            "verification diagnostics are outside timing.");
+            "One sample times the selected numerical solve; network construction and "
+            "verification diagnostics are outside timing. Detailed counters show the last run; "
+            "geometry counters show measured medians.");
         const SizeType box_limit = box_limit_from_argument(positional_end, argv);
         const String split_policy = split_policy_from_argument(positional_end, argv);
         const Bool sensitivity_enabled = split_policy == "sensitivity";
@@ -417,7 +461,13 @@ Int main(Int argc, const char* argv[]) {
         const Bool adaptive_preclassification_enabled =
             preclassification_mode == "adaptive-preclassify";
 
+        if (parallel && adaptive_preclassification_enabled)
+            throw std::invalid_argument("adaptive-preclassify requires sequential search");
+
         std::cout << "=== Published Barr3 2-64-64-1 verification ===" << std::endl;
+        std::cout << "parallel=" << parallel
+                  << " concurrency=" << ThreadManager::instance().concurrency()
+                  << std::endl;
         std::cout << "epsilon=1e-5 box-limit=";
         if (box_limit == std::numeric_limits<SizeType>::max()) {
             std::cout << "unlimited";
@@ -508,21 +558,21 @@ Int main(Int argc, const char* argv[]) {
 
         if (query == "all") {
             timed_solve(
-                "unsafe-sphere", solver, space, unsafe_sphere_domain, sphere_literals, runner, report, measured);
+                "unsafe-sphere", solver, space, unsafe_sphere_domain, sphere_literals, runner, report, measured, parallel);
             timed_solve(
                 "unsafe-rectangle-1", solver, space,
-                unsafe_rectangle_1_domain, barrier_literals, runner, report, measured);
+                unsafe_rectangle_1_domain, barrier_literals, runner, report, measured, parallel);
             timed_solve(
                 "unsafe-rectangle-2", solver, space,
-                unsafe_rectangle_2_domain, barrier_literals, runner, report, measured);
+                unsafe_rectangle_2_domain, barrier_literals, runner, report, measured, parallel);
         }
         if (query == "lie-only") {
             List<SmtTheoryPrimitiveLiteral> lie_only_literals({lie_violation});
             timed_solve(
-                "lie-only", solver, space, domain, lie_only_literals, runner, report, measured);
+                "lie-only", solver, space, domain, lie_only_literals, runner, report, measured, parallel);
         } else {
             timed_solve(
-                "lie", solver, space, domain, lie_literals, runner, report, measured);
+                "lie", solver, space, domain, lie_literals, runner, report, measured, parallel);
         }
 
         report.print();

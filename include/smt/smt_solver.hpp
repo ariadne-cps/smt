@@ -184,6 +184,16 @@ struct SmtSearchStatistics {
     SizeType boxes_pruned = 0u;
     SizeType boxes_split = 0u;
     SizeType boxes_unknown = 0u;
+    //! \brief Sum of processed box depths (root depth zero), across numerical searches.
+    SizeType box_depth_sum = 0u;
+    //! \brief Greatest processed box depth across numerical searches.
+    SizeType max_box_depth = 0u;
+    //! \brief Number of numerical conjunction searches contributing geometry statistics.
+    SizeType numerical_searches = 0u;
+    //! \brief Estimated relative input volume of pruned boxes, summed per conjunction.
+    double pruned_relative_volume_sum = 0.0;
+    //! \brief Estimated relative volume removed by contraction before successful splits.
+    double split_contraction_relative_volume_sum = 0.0;
     SizeType box_budget_exhaustions = 0u;
     SizeType dp_resolution_exhaustions = 0u;
     SizeType non_splittable_uncertified_boxes = 0u;
